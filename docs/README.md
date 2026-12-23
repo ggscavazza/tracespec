@@ -18,7 +18,7 @@ If you read nothing else, read these two pages:
 | Understand living specs, deltas, the trace and the audit | [Concepts](concepts.md) |
 | See the diagrams: agents, the trace, drift, what lands in the repo | [How it works](how-it-works.md) |
 | Compare it with other tools, or see its limits | [Comparison and limits](comparison-and-limits.md) |
-| See real output from a finished project | [Examples](examples.md), and the project in [`examples/shop`](../examples/shop) |
+| See real output from finished projects | [Examples](examples.md), and the projects in [`examples/shop`](../examples/shop) and [`examples/library`](../examples/library) |
 | Look up a command, a flag or a finding code | [Commands](commands.md) |
 | Fit it to my language, test runner or team rules | [Customization](customization.md) |
 | Use it well: habits that pay off, and the limits to know | [Best practices](best-practices.md) |

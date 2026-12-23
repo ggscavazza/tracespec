@@ -69,6 +69,7 @@ These are what make a check worth trusting. A pull request that breaks one needs
 | Change a workflow or a verb | `workflows/*.md`, the verb table in `SKILL.md`, `docs/commands.md` |
 | Change a template | `templates/*.md` (the check reads their table shapes, so run the tests) |
 | Measure whether a change to the process helps | `bench/` |
+| Change an example or the demo in the README | `scripts/make_example.py`, `scripts/demo/demo.tape` |
 | Change the agents | `templates/agents/*.md`; `install.py` renders the hook path into them |
 
 ## Pull requests

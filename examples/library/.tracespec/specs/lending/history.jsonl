@@ -1,0 +1,3 @@
+{"change": "late-fees", "date": "2026-12-23", "event": "archive", "prev": "genesis", "rows": ["ADDED:AC-1", "ADDED:AC-2", "ADDED:AC-3", "ADDED:FR-1", "ADDED:FR-2", "ADDED:FR-3"], "seq": 1, "specHash": "2a8c4b5f826a2647", "traceHash": "7817e9bcea958ee9"}
+{"event": "reconfirm", "followed": [], "note": "quick, bug fix: an early return gave a negative fee", "prev": "a8444c081f92d67e", "refreshed": 1, "seq": 2, "specHash": "2a8c4b5f826a2647", "traceHash": "ff041fc0aeba9e80", "unlinked": []}
+{"event": "reconfirm", "followed": [], "note": "quick, refactor: same behaviour, the numbers have names", "prev": "55160f8e34034c49", "refreshed": 1, "seq": 3, "specHash": "2a8c4b5f826a2647", "traceHash": "e1f5c8393c416578", "unlinked": []}

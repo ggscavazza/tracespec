@@ -1,0 +1,36 @@
+{
+  "process": "tracespec",
+  "processVersion": "2.0",
+  "activeChange": null,
+  "changes": {
+    "late-fees": {
+      "title": "Fees for late books",
+      "tier": "small",
+      "phase": "archived",
+      "archivedAs": ".tracespec/changes/archive/2026-12-23-late-fees",
+      "approvedBy": [
+        "Example Developer"
+      ],
+      "approvedOn": "2026-12-23"
+    }
+  },
+  "layout": {
+    "tests": [
+      "tests/**",
+      "**/test_*.py",
+      "**/*_test.py"
+    ],
+    "code": [
+      "lending/**"
+    ],
+    "testCmd": [
+      "python",
+      "-m",
+      "pytest",
+      "-q",
+      "--continue-on-collection-errors",
+      "--junitxml=.tracespec-junit.xml"
+    ],
+    "junit": ".tracespec-junit.xml"
+  }
+}

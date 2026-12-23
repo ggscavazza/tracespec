@@ -1,12 +1,17 @@
 #!/usr/bin/env python3
-"""Build or check the example project in examples/shop.
+"""Build or check the example projects in examples/.
 
-    python scripts/make_example.py            rebuild examples/shop with the real tools (needs pytest: pip install pytest)
-    python scripts/make_example.py --check    audit the committed example; hash checks only, so pytest is not needed
+    python scripts/make_example.py            rebuild all of them with the real tools (needs git and pytest: pip install pytest)
+    python scripts/make_example.py library    rebuild only this one
+    python scripts/make_example.py --check    audit the committed examples; hash checks only, so pytest is not needed
 
-The example is a tiny shop that goes through two changes: add-cart creates the `checkout` capability, and add-discount modifies one
-rule, withdraws another and adds a third. Every step is a real `check.py` call; nothing in `.tracespec/` is written by hand except
-the documents an agent would write (proposal, delta spec, design, tasks, overview). Dates in the archive come from the day you run it.
+shop      two changes with the four documents: add-cart creates the `checkout` capability, and add-discount modifies one rule, withdraws
+          another and adds a third
+library   one change with a single document, then a bug fix and a refactor in the quick lane
+
+Every step is a real `check.py` call; nothing in `.tracespec/` is written by hand except the documents an agent would write (proposal,
+delta spec, design, tasks, overview). The code and the tests stand in this script too: no agent runs. Dates in the archive come from the
+day you run it.
 """
 from __future__ import annotations
 
@@ -20,7 +25,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 TOOLS = ROOT / "tools"
-OUT = ROOT / "examples" / "shop"
+EXAMPLES = ROOT / "examples"
 TRANSIENT_DIRS = {".git", ".pytest_cache", "__pycache__"}
 TRANSIENT_FILES = {".tracespec-junit.xml", ".tracespec-check.json"}
 
@@ -40,9 +45,21 @@ def check(proj: Path, *args: str, expect: int = 0) -> str:
     return p.stdout
 
 
-def register(proj: Path, name: str, title: str) -> None:
+def git(proj: Path, *args: str) -> str:
+    """git with a made-up author, so that nothing of the person who runs this gets into the example."""
+    return subprocess.run(["git", "-C", str(proj), "-c", "user.name=Example Developer", "-c", "user.email=dev@example.com",
+                           "-c", "commit.gpgsign=false", "-c", "core.autocrlf=false", *args],
+                          capture_output=True, text=True, encoding="utf-8", check=True).stdout
+
+
+def commit(proj: Path, message: str) -> None:
+    git(proj, "add", "-A")
+    git(proj, "commit", "-q", "-m", message)
+
+
+def register(proj: Path, name: str, title: str, tier: str = "standard") -> None:
     state = json.loads((proj / ".tracespec.json").read_text(encoding="utf-8"))
-    state["changes"][name] = {"title": title, "tier": "standard", "phase": "propose", "spec": {"status": "draft"}}
+    state["changes"][name] = {"title": title, "tier": tier, "phase": "propose", "spec": {"status": "draft"}}
     state["activeChange"] = name
     w(proj / ".tracespec.json", json.dumps(state, indent=2))
 
@@ -381,7 +398,245 @@ Then edit `shop/cart.py` and run `--audit --no-run` again: the audit names the r
 """
 
 
-def build(out: Path) -> None:
+# ---- library: one document, then the quick lane ------------------------------------------------------------
+
+PROPOSAL_LIBRARY = """# Proposal: Fees for late books
+
+Version: 1.0
+Status: Draft, for approval
+Change: late-fees
+Tier: small (one document: request, questions, delta, design and tasks)
+Ref: LIB-7
+
+## Request
+
+> Charge a fee when a book comes back late.
+
+## Goal
+
+| ID | Goal | Source |
+|---|---|---|
+| G-1 | Readers bring books back on time, and a forgotten book does not become expensive | Q-1, Q-2 |
+
+## Questions
+
+| ID | Question | Answer (word for word) |
+|---|---|---|
+| Q-1 | How much is it, for example for a book that is 3 days late? | 20 cents a day, so 60 cents. |
+| Q-2 | Is there a maximum, for example for a book that is 40 days late? | Yes, 5 euros. |
+| Q-3 | And a book that comes back on the due date, or earlier? | That is free, of course. |
+
+What must never happen (their words): Somebody pays for a book that was on time.
+
+## Assumptions
+
+| ID | Item | Status | Source |
+|---|---|---|---|
+| ASM-1 | Fees are whole numbers, in cents | confirmed | Q-1 |
+
+## Capability: lending
+
+Purpose: What a reader pays for a borrowed book, and when.
+
+### ADDED
+
+#### Rules
+
+| ID | Rule | Source |
+|---|---|---|
+| FR-1 | A book that is returned late costs 20 cents for each day after the due date | Q-1, ASM-1 |
+| FR-2 | The fee for one book is at most 500 cents | Q-2, ASM-1 |
+| FR-3 | A book that is returned on the due date or earlier costs nothing | Q-3 |
+
+#### Criteria
+
+| ID | Covers | Given / When / Then | Source |
+|---|---|---|---|
+| AC-1 | FR-1 | Given a book due on 1 March 2026, when it is returned on 4 March 2026, then the fee is 60 | Q-1 |
+| AC-2 | FR-2 | Given a book due on 1 March 2026, when it is returned 25, 26 or 40 days later, then the fee is 500 | Q-2 |
+| AC-3 | FR-3 | Given a book due on 1 March 2026, when it is returned on that day or on any day before it, then the fee is 0 | Q-3 |
+
+## Existing code facts
+
+- `lending/loans.py` has `due_date(borrowed: date) -> date`. Dates are `datetime.date` everywhere.
+- Tests are plain pytest functions in `tests/`, named `test_*`.
+
+## Design decisions
+
+| ID | Decision | Why | Source |
+|---|---|---|---|
+| D-1 | One pure function in a new module `lending/fees.py` | It matches `lending/loans.py`: plain functions on dates | Q-1 |
+
+## Interfaces the tests call
+
+| Name and location | Signature | Behaviour on error |
+|---|---|---|
+| lending.fees.late_fee | late_fee(due: date, returned: date) -> int | none |
+
+## Affected areas
+
+| Path | New or changed | What |
+|---|---|---|
+| lending/fees.py | new | late_fee |
+
+## Tasks
+
+- [ ] T-1 The interface as a stub (serves D-1)
+- [ ] T-2 The fee (serves FR-1, FR-2, FR-3, AC-1, AC-2, AC-3, needs T-1)
+"""
+
+TEST_LIBRARY = """from datetime import date, timedelta
+
+from lending.fees import late_fee
+
+DUE = date(2026, 3, 1)
+
+
+def test_AC1_three_days_late_costs_60_cents():
+    assert late_fee(DUE, date(2026, 3, 4)) == 60
+
+
+def test_AC2_the_fee_stops_at_five_euros():
+    assert [late_fee(DUE, DUE + timedelta(days=n)) for n in (25, 26, 40)] == [500, 500, 500]
+
+
+def test_AC3_the_due_date_itself_is_free():
+    assert late_fee(DUE, DUE) == 0
+"""
+
+TEST_LIBRARY_FIX = """
+
+def test_AC3_a_book_that_comes_back_early_is_free():
+    assert late_fee(DUE, DUE - timedelta(days=5)) == 0
+"""
+
+FEES_BUILT = """def late_fee(due, returned):
+    days = (returned - due).days
+    return min(days * 20, 500)
+"""
+
+FEES_FIXED = """def late_fee(due, returned):
+    days = max((returned - due).days, 0)
+    return min(days * 20, 500)
+"""
+
+FEES_CLEAN = """CENTS_PER_DAY = 20
+MAX_FEE = 500
+
+
+def late_fee(due, returned):
+    days_late = max((returned - due).days, 0)
+    return min(days_late * CENTS_PER_DAY, MAX_FEE)
+"""
+
+OVERVIEW_LIBRARY = """# Fees for late books
+
+> Developer overview: read this to understand the feature without opening the agent files in `.tracespec/`. Keep it short.
+
+## Purpose
+
+A book that comes back late now costs its reader a small fee, with a maximum, so that a forgotten book does not become expensive.
+
+## Design
+
+One pure function, `late_fee`, takes the due date and the day the book came back and returns whole cents. It sits next to
+`lending/loans.py`, which computes the due date, and neither calls the other. Nothing collects the fee yet.
+
+Key decision: the function gets both dates instead of a number of days, so that no caller has to count days itself.
+
+## Key components
+
+| Component | Path | Responsibility |
+|---|---|---|
+| Late fees | `lending/fees.py` | The fee for one book, from its due date and the day it came back |
+"""
+
+README_LIBRARY = """# Example project: library
+
+The short ways through TraceSpec: a small change with **one document**, then a **bug fix** and a **refactor** with none. Generated by
+`scripts/make_example.py` with the real tools; what an agent would write (documents, tests, code) stands in that script.
+
+## 1. A small change
+
+> `/tracespec charge a fee when a book comes back late`
+
+| What went in | What came out |
+|---|---|
+| [One document](%(archive)s/proposal.md): the request, three answers, three rules, three criteria | [The code](lending/fees.py) and [its tests](tests/test_fees.py) |
+| One approval | [The living spec](.tracespec/specs/lending/spec.md) and [a short overview](docs/features/late-fees.md) |
+
+## 2. A bug fix
+
+> `/tracespec quick a book that comes back 5 days early gets a fee of -100 cents`
+
+Criterion AC-3 already says that such a book is free, but its only test tried the due date itself. So this is not new behaviour, and it needs no
+proposal: a new test for AC-3, and the fix.
+
+```diff
+%(fix_diff)s
+```
+
+The tool runs the new test on the old code as well, and accepts the fix because it fails there:
+
+```
+$ check.py . --quick --note "%(fix_note)s"
+%(fix_out)s
+```
+
+## 3. A refactor
+
+> `/tracespec quick give the two numbers in late_fee a name`
+
+```diff
+%(clean_diff)s
+```
+
+There is no new test, so the tool runs all tests and also breaks the edited code on purpose, to see whether they would notice:
+
+```
+$ check.py . --quick --note "%(clean_note)s"
+%(clean_out)s
+```
+
+## Look around
+
+Run these in this folder (Python 3.10+ is enough):
+
+```bash
+python ../../tools/check.py . --view                      # capabilities and drift
+python ../../tools/check.py . --trace AC-3                # both tests of the criterion, and the code
+python ../../tools/check.py . --audit --no-run            # clean: both quick edits are part of the record
+```
+"""
+
+
+def start(proj: Path, code: str) -> None:
+    """What every example project has before its first change, next to its own code."""
+    w(proj / ".gitignore", ".pytest_cache/\n__pycache__/\n.tracespec-junit.xml\n.tracespec-check.json\n")
+    detected = json.loads(subprocess.run([sys.executable, str(TOOLS / "check.py"), "--detect", str(proj)],
+                                         capture_output=True, text=True, check=True).stdout)
+    w(proj / ".tracespec.json", json.dumps({
+        "process": "tracespec", "processVersion": "2.0", "activeChange": None, "changes": {},
+        "layout": {"tests": detected["tests"], "code": [code], "testCmd": detected["testCmd"], "junit": detected["junit"]}},
+        indent=2))
+
+
+def publish(proj: Path, out: Path) -> None:
+    """Replace the committed example with the project, without what only a run leaves behind."""
+    if out.exists():
+        shutil.rmtree(out)
+    for src in sorted(proj.rglob("*")):
+        rel = src.relative_to(proj)
+        if set(rel.parts) & TRANSIENT_DIRS or src.name in TRANSIENT_FILES or rel.parts[:2] == (".tracespec", "cache"):
+            continue
+        if src.is_file():
+            dst = out / rel
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(src, dst)
+    print(f"wrote {out.relative_to(ROOT).as_posix()}")
+
+
+def build_shop(out: Path) -> None:
     with tempfile.TemporaryDirectory() as tmp:
         proj = Path(tmp) / "shop"
         # the project before any change
@@ -389,13 +644,7 @@ def build(out: Path) -> None:
         w(proj / "shop" / "__init__.py", "")
         w(proj / "shop" / "catalog.py", 'PRICES = {"apple": 120, "pear": 150}\n\n\ndef price_of(sku):\n    return PRICES[sku]\n')
         w(proj / "tests" / "test_catalog.py", 'from shop.catalog import price_of\n\n\ndef test_price_of_a_known_sku():\n    assert price_of("apple") == 120\n')
-        w(proj / ".gitignore", ".pytest_cache/\n__pycache__/\n.tracespec-junit.xml\n.tracespec-check.json\n")
-        detected = json.loads(subprocess.run([sys.executable, str(TOOLS / "check.py"), "--detect", str(proj)],
-                                             capture_output=True, text=True, check=True).stdout)
-        w(proj / ".tracespec.json", json.dumps({
-            "process": "tracespec", "processVersion": "2.0", "activeChange": None, "changes": {},
-            "layout": {"tests": detected["tests"], "code": ["shop/**"], "testCmd": detected["testCmd"], "junit": detected["junit"]}},
-            indent=2))
+        start(proj, "shop/**")
 
         # ---- change 1
         d = write_change(proj, "add-cart", PROPOSAL_1, DESIGN_1, DELTA_1, TASKS_1)
@@ -443,28 +692,70 @@ def build(out: Path) -> None:
         check(proj, "--archive")
         check(proj, "--audit")                                          # a full audit, with a fresh test run
         w(proj / "README.md", README_EXAMPLE)
+        publish(proj, out)
 
-        if out.exists():
-            shutil.rmtree(out)
-        for src in sorted(proj.rglob("*")):
-            rel = src.relative_to(proj)
-            if (set(rel.parts) & TRANSIENT_DIRS or src.name in TRANSIENT_FILES
-                    or rel.parts[:2] == (".tracespec", "cache")):
-                continue
-            if src.is_file():
-                dst = out / rel
-                dst.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copy2(src, dst)
-    print(f"wrote {out.relative_to(ROOT).as_posix()}")
+
+def build_library(out: Path) -> None:
+    with tempfile.TemporaryDirectory() as tmp:
+        proj = Path(tmp) / "library"
+        w(proj / "pyproject.toml", "[project]\nname = 'library'\nversion = '0.0.0'\n")
+        w(proj / "lending" / "__init__.py", "")
+        w(proj / "lending" / "loans.py", "from datetime import timedelta\n\nLOAN_DAYS = 21\n\n\ndef due_date(borrowed):\n"
+                                         "    return borrowed + timedelta(days=LOAN_DAYS)\n")
+        w(proj / "tests" / "test_loans.py", "from datetime import date\n\nfrom lending.loans import due_date\n\n\n"
+                                            "def test_a_loan_lasts_three_weeks():\n    assert due_date(date(2026, 3, 1)) == date(2026, 3, 22)\n")
+        start(proj, "lending/**")
+        git(proj, "init", "-q")
+        commit(proj, "The project before TraceSpec")
+
+        # ---- a small change: one document
+        w(proj / ".tracespec" / "changes" / "late-fees" / "proposal.md", PROPOSAL_LIBRARY)
+        register(proj, "late-fees", "Fees for late books", tier="small")
+        check(proj, "--baseline")
+        check(proj, "--gate", "2")
+        check(proj, "--approve", "change", "--by", "Example Developer", "--words", "Yes, approve")
+        check(proj, "--task-start", "T-1")
+        w(proj / "lending" / "fees.py", "def late_fee(due, returned):\n    raise NotImplementedError\n")
+        check(proj, "--task-done", "T-1")
+        w(proj / "tests" / "test_fees.py", TEST_LIBRARY)
+        check(proj, "--gate", "3")
+        check(proj, "--task-start", "T-2")
+        w(proj / "lending" / "fees.py", FEES_BUILT)
+        check(proj, "--task-done", "T-2")
+        check(proj, "--gate", "4")
+        check(proj, "--overview")
+        w(proj / "docs" / "features" / "late-fees.md", OVERVIEW_LIBRARY)
+        check(proj, "--review", "none")
+        check(proj, "--archive")
+        commit(proj, "Fees for late books (late-fees)")
+
+        # ---- the quick lane: a bug fix with a test that fails on the committed code, then a refactor
+        shown = {"archive": next((proj / ".tracespec" / "changes" / "archive").iterdir()).relative_to(proj).as_posix()}
+        for name, note, fees, tests in (
+                ("fix", "an early return gave a negative fee", FEES_FIXED, TEST_LIBRARY + TEST_LIBRARY_FIX),
+                ("clean", "same behaviour, the numbers have names", FEES_CLEAN, TEST_LIBRARY + TEST_LIBRARY_FIX)):
+            w(proj / "tests" / "test_fees.py", tests)
+            w(proj / "lending" / "fees.py", fees)
+            diff = git(proj, "diff", "-U1", "--", "lending", "tests").splitlines()
+            shown[name + "_diff"] = "\n".join(x for x in diff if not x.startswith(("diff --git", "index ", "--- ")))
+            shown[name + "_note"] = note
+            shown[name + "_out"] = check(proj, "--quick", "--note", note).strip()
+            commit(proj, note)
+        check(proj, "--audit")
+        w(proj / "README.md", README_LIBRARY % shown)
+        publish(proj, out)
+
+
+BUILDERS = {"shop": build_shop, "library": build_library}
 
 
 def verify(src: Path) -> int:
-    """Audit a copy of the committed example: spec, ledger, trace baseline and every linked symbol, without running tests."""
+    """Audit a copy of a committed example: spec, ledger, trace baseline and every linked symbol, without running tests."""
     if not src.is_dir():
         print(f"{src} does not exist: run python scripts/make_example.py")
         return 1
     with tempfile.TemporaryDirectory() as tmp:
-        proj = Path(tmp) / "shop"
+        proj = Path(tmp) / src.name
         shutil.copytree(src, proj)
         p = subprocess.run([sys.executable, str(TOOLS / "check.py"), str(proj), "--audit", "--no-run"],
                            capture_output=True, text=True, encoding="utf-8", errors="replace")
@@ -473,10 +764,14 @@ def verify(src: Path) -> int:
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description="Build or check examples/shop.")
-    ap.add_argument("--check", action="store_true", help="audit the committed example instead of rebuilding it")
+    ap = argparse.ArgumentParser(description="Build or check the projects in examples/.")
+    ap.add_argument("name", nargs="*", help=f"only these: {', '.join(BUILDERS)}")
+    ap.add_argument("--check", action="store_true", help="audit the committed examples instead of rebuilding them")
     args = ap.parse_args()
-    return verify(OUT) if args.check else (build(OUT) or 0)
+    if set(args.name) - set(BUILDERS):
+        ap.error(f"the examples are {', '.join(BUILDERS)}")
+    codes = [verify(EXAMPLES / n) if args.check else BUILDERS[n](EXAMPLES / n) or 0 for n in args.name or BUILDERS]
+    return max(codes)
 
 
 if __name__ == "__main__":

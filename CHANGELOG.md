@@ -6,6 +6,11 @@ format of what TraceSpec writes into a project; the notes say so when they do.
 
 ## [Unreleased]
 
+### Added
+
+- **A second example project,** [`examples/library`](examples/library): a small change with one document, a bug fix and a refactor.
+- A short recording at the top of the README, and links to TraceSpec's own specs in [Examples](docs/examples.md).
+
 ## [0.3.0] - 2026-12-23
 
 One command now does everything that needs no judgement, and the tool keeps the records. The same small change takes the agent 7 commands

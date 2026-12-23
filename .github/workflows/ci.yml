@@ -52,5 +52,5 @@ jobs:
         with:
           python-version: '3.12'
 
-      - name: Audit examples/shop (hash checks only, no pytest needed)
+      - name: Audit the projects in examples/ (hash checks only, no pytest needed)
         run: python scripts/make_example.py --check

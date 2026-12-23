@@ -1,7 +1,14 @@
 # Examples
 
-The repository includes a finished project, [`examples/shop`](../examples/shop), built by running the real tools through two changes
-(`scripts/make_example.py`). Everything below is real output from it. On this page `check.py` stands for `python ~/.claude/skills/tracespec/tools/check.py` (where `install.py` puts it).
+The repository has two finished projects, built by running the real tools (`scripts/make_example.py`), and its own specs:
+
+| Project | Shows |
+|---|---|
+| [`examples/shop`](../examples/shop) | Two standard changes, with four documents each. Most of this page is about it |
+| [`examples/library`](../examples/library) | [A small change, a bug fix and a refactor](#a-bug-fix-and-a-refactor) |
+| [This repository](../.tracespec) | [A real change to TraceSpec](#tracespec-on-itself) |
+
+The output below is real. On this page `check.py` stands for `python ~/.claude/skills/tracespec/tools/check.py` (where `install.py` puts it).
 
 ## The story
 
@@ -94,6 +101,36 @@ Add an unrelated function to the same file instead, and the audit stays clean: l
 refactor that did not change behaviour, `check.py . --quick --note "same behaviour"` accepts it before you commit, and
 `check.py . --reconfirm checkout --note "same behaviour"` afterwards; both only when every criterion of `checkout` has a passing test.
 
+## A bug fix and a refactor
+
+[`examples/library`](../examples/library) starts with a small change in one document: a fee for books that come back late. Criterion AC-3 says that
+a book returned on the due date *or on any day before it* is free. The only test of AC-3 tried the due date itself, and a book that came back
+5 days early got a fee of -100 cents.
+
+The spec already says what is right, so `/tracespec quick` is enough: a new test, the fix, and this check:
+
+```
+$ check.py . --quick --note "an early return gave a negative fee"
+QUICK OK (bug fix): 5 tests pass
+  fails on the committed code and passes now: test_fees::test_AC3_a_book_that_comes_back_early_is_free
+  lending: reconfirmed (1 hash(es) refreshed, 3 criteria pass)
+```
+
+A refactor goes the same way, without a new test. [Its README](../examples/library/README.md) shows both edits.
+
+## TraceSpec on itself
+
+The projects above are made up. This one is not: version 0.3.0 changed how a class is linked to its rules, and that change was built with TraceSpec.
+
+| Read | To see |
+|---|---|
+| [The proposal](../.tracespec/changes/archive/2026-12-23-class-links/proposal.md) | Three rules and 13 criteria in one document |
+| [The review log](../.tracespec/changes/archive/2026-12-23-class-links/review_log.md) | What the independent review found after all tests had passed, and how it was settled |
+| [The living spec](../.tracespec/specs/code-links/spec.md) | What the code promises today |
+| [The overview](features/class-links.md) | The page for people |
+
+It is the only change so far. Most of the code is older than these specs, and other work on 0.3.0 was done without the process.
+
 ## Try it yourself
 
 ```bash
@@ -103,4 +140,4 @@ python ../../tools/check.py . --audit --no-run
 python ../../tools/check.py . --trace FR-3
 ```
 
-To rebuild the example from scratch with the current tools: `pip install pytest`, then `python scripts/make_example.py`.
+To rebuild both examples from scratch with the current tools: `pip install pytest`, then `python scripts/make_example.py`.

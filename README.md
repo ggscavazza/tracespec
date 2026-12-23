@@ -25,18 +25,11 @@
 You describe a change. TraceSpec turns it into numbered rules and acceptance criteria, asks for your approval once, and has the tests and the
 code written by separate agents. A checker, not a model, decides whether the work is complete.
 
-## What it optimises for
+<p align="center">
+  <img alt="A terminal: the trace of rule FR-3 shows the question it came from, its code and its test. Then somebody changes the discount in the code, and the audit names the rule and the criterion that no longer hold." src="docs/assets/demo.gif" width="820">
+</p>
 
-| Goal | What it means for you |
-|---|---|
-| **Light weight** | A skill and a few Python files. No dependencies, no server, and no document to write for a bug fix or a refactor. |
-| **Less ambiguity** | Vague words and untested limits are pointed out before you approve, while they are still cheap to fix. |
-| **More traceability** | Ask why a line or a test exists and see the rule and the request behind it. An audit shows where they have drifted apart. |
-| **More control** | New behaviour is built only after you approve it. Only you can skip a check, and that stays on record. |
-| **Less friction** | You answer questions and approve once. The tool does the routine steps and keeps the records. |
-
-It works on existing projects in any language whose test runner can write JUnit XML. Python needs nothing extra; see
-[which languages work how well](docs/faq.md).
+<p align="center"><sub>The checker on the example project, <a href="examples/shop"><code>examples/shop</code></a>, after two changes were built. Real output, with long lines cut or wrapped.</sub></p>
 
 ## Quick start
 
@@ -62,6 +55,19 @@ If something does not work, this names the problem and the fix:
 ```bash
 python ~/.claude/skills/tracespec/tools/check.py . --doctor
 ```
+
+## What it optimises for
+
+| Goal | What it means for you |
+|---|---|
+| **Light weight** | A skill and a few Python files. No dependencies, no server, and no document to write for a bug fix or a refactor. |
+| **Less ambiguity** | Vague words and untested limits are pointed out before you approve, while they are still cheap to fix. |
+| **More traceability** | Ask why a line or a test exists and see the rule and the request behind it. An audit shows where they have drifted apart. |
+| **More control** | New behaviour is built only after you approve it. Only you can skip a check, and that stays on record. |
+| **Less friction** | You answer questions and approve once. The tool does the routine steps and keeps the records. |
+
+It works on existing projects in any language whose test runner can write JUnit XML. Python needs nothing extra; see
+[which languages work how well](docs/faq.md).
 
 ## How it works
 
@@ -128,6 +134,14 @@ rule FR-1 [checkout]  The total of a cart is the sum of its item prices as a flo
 
 That is real output from [`examples/shop`](examples/shop), shortened. You can ask about a rule, a test, a file, a function, a line or a
 ticket, and get it [as a diagram](docs/how-it-works.md#traceability-at-a-glance) too.
+
+## Finished examples
+
+| | |
+|---|---|
+| [`examples/shop`](examples/shop) | Two features, with the four documents of a standard change |
+| [`examples/library`](examples/library) | A small change with one document, then a bug fix and a refactor without any |
+| [TraceSpec itself](docs/examples.md#tracespec-on-itself) | A real change to this repository, with the findings of its review |
 
 ## Commands
 
