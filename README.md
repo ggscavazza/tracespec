@@ -27,13 +27,13 @@ code written by separate agents. A checker, not a model, decides whether the wor
 
 ## What it optimises for
 
-| Goal | How |
+| Goal | What it means for you |
 |---|---|
-| **Light weight** | A skill and a few Python files: no dependencies and no server. A small change is one document, a bug fix or a refactor needs none. |
-| **Less ambiguity** | Rules and criteria have numbers and real values, and vague words and untested limits are named before you approve. One agent writes the tests and another the code, neither sees the other's files, so a sentence that can be read in two ways tends to show up as a failing test. |
-| **More traceability** | Ask why a line, a test or a ticket exists and see the rule and the question behind it. Attempts, findings and decisions are recorded by the tool. An audit names the rules to look at again when code, tests or specs change outside the process. |
-| **More control** | You approve once, before anything is built. Coverage is judged from files and real test runs, never by a model, and for Python the new code is broken on purpose to test the tests. Only you can skip a check or put a finding off, and it stays on record with your words. |
-| **Less friction** | One command does every step that needs no judgement and stops at the first one that does. You answer questions and approve; you never fill in a form or keep a log. |
+| **Light weight** | A skill and a few Python files. No dependencies, no server, and no document to write for a bug fix or a refactor. |
+| **Less ambiguity** | Vague words and untested limits are pointed out before you approve, while they are still cheap to fix. |
+| **More traceability** | Ask why a line or a test exists and see the rule and the request behind it. An audit shows where they have drifted apart. |
+| **More control** | New behaviour is built only after you approve it. Only you can skip a check, and that stays on record. |
+| **Less friction** | You answer questions and approve once. The tool does the routine steps and keeps the records. |
 
 It works on existing projects in any language whose test runner can write JUnit XML. Python needs nothing extra; see
 [which languages work how well](docs/faq.md).
