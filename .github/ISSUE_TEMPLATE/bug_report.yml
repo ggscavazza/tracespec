@@ -50,7 +50,7 @@ body:
     attributes:
       label: TraceSpec version
       description: Output of `python tools/check.py --version`, or the commit you installed from.
-      placeholder: 0.2.0
+      placeholder: 0.3.0
     validations:
       required: true
 

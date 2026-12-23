@@ -6,8 +6,11 @@ format of what TraceSpec writes into a project; the notes say so when they do.
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-23
+
 One command now does everything that needs no judgement, and the tool keeps the records. The same small change takes the agent 7 commands
-instead of 21, and the text it loads for one is a third shorter.
+instead of 21, the text it loads for one is a third shorter, and the whole test suite runs far less often. C#, Java, TypeScript, C++ and Kotlin get
+one entry per method, as Python has it.
 
 **To update:** `git pull`, run `python install.py` again (it adds a third agent) and restart Claude Code. A change that is in progress can go on.
 
@@ -238,7 +241,8 @@ are covered by CI only.
 - A weak test with the right name passes the checker; the independent review is the only guard.
 - Tamper-evident, not tamper-proof.
 
-[Unreleased]: https://github.com/knrl/tracespec/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/knrl/tracespec/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/knrl/tracespec/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/knrl/tracespec/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/knrl/tracespec/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/knrl/tracespec/releases/tag/v0.1.0
