@@ -128,7 +128,7 @@ def breaks(text: str, names: list[str]) -> list[dict]:
         # a class counts only for what is directly in it: its new and changed methods are symbols of their own
         for parent, field, index, child in _places(top, nested=isinstance(top, (ast.FunctionDef, ast.AsyncFunctionDef))):
             for rank, new in alternatives(child):
-                out.append({"symbol": name, "line": child.lineno, "rank": rank, "source": lines[child.lineno - 1].strip(),
+                out.append({"symbol": name, "line": child.lineno, "end": child.end_lineno or child.lineno, "rank": rank, "source": lines[child.lineno - 1].strip(),
                             "code": functools.partial(_code_with, tree, parent, field, index, new),
                             "before": ast.unparse(child).split("\n")[0], "after": ast.unparse(new).split("\n")[0]})
     return out
@@ -212,9 +212,11 @@ def _only(layout: dict, names: list[str] | None) -> list[str]:
 
 # ---- the check ---------------------------------------------------------------------------------------------
 
-def measure(project: Path, layout: dict, g, symbols: list[str], limit: int = MAX_BREAKS, budget: float = BUDGET) -> dict:
+def measure(project: Path, layout: dict, g, symbols: list[str], limit: int = MAX_BREAKS, budget: float = BUDGET,
+            edited: dict[str, set[int] | None] | None = None) -> dict:
     """Break the symbols one thing at a time and run the tests of their criteria. Returns {problem} when nothing could be measured,
-    or {findings, noticed, tried, possible, seconds}. `skipped` lists files that are not Python (or do not parse)."""
+    or {findings, noticed, tried, possible, seconds}. `skipped` lists files that are not Python (or do not parse). edited: path -> the lines
+    to break; a file that is not in it, or has None, counts as a whole."""
     skipped = {s.split("::")[0] for s in symbols if not s.split("::")[0].endswith(".py")}
     serves: dict[tuple[str, str], list[str]] = {}
     for s in symbols:
@@ -222,7 +224,7 @@ def measure(project: Path, layout: dict, g, symbols: list[str], limit: int = MAX
         if path.endswith(".py") and name and (project / path).is_file():
             serves[path, name] = criteria_of(g, s)
     serves = {k: v for k, v in serves.items() if v}
-    clean, possible = {}, []
+    clean, possible, older = {}, [], []
     for path in sorted({p for p, _n in serves}):
         text = (project / path).read_text(encoding="utf-8", errors="replace")
         try:
@@ -231,10 +233,12 @@ def measure(project: Path, layout: dict, g, symbols: list[str], limit: int = MAX
         except (SyntaxError, ValueError):
             skipped.add(path)
             continue
-        possible += [dict(b, path=path) for b in found]
+        lines = (edited or {}).get(path)
+        for b in found:
+            (possible if lines is None or lines & set(range(b["line"], b["end"] + 1)) else older).append(dict(b, path=path))
     out = {"skipped": sorted(skipped), "possible": len(possible), "noticed": 0, "tried": 0, "seconds": 0, "findings": [], "untried": []}
     if not possible:
-        return dict(out, nothing=True)
+        return dict(out, nothing=True, untried=[key(describe(b, [])) for b in older])
     findings = out["findings"]
     criteria = _by_number(c for cs in serves.values() for c in cs)
     with sandbox.copy_of(project) as folder:
@@ -257,7 +261,7 @@ def measure(project: Path, layout: dict, g, symbols: list[str], limit: int = MAX
             cases, _why = sandbox.run_tests(project, folder, layout, _only(layout, tests_of(g, cs)), timeout)
             return cases is None or not wanted <= {c["full"] for c in cases if c["status"] == "pass"}     # None: a crash or a hang
 
-        unseen = set()
+        unseen, seen = set(), set()
         for path, code in clean.items():                           # first: do the tests run this file at all?
             cs = _by_number(c for (p, _n), x in serves.items() if p == path for c in x)
             if not cs:
@@ -279,11 +283,14 @@ def measure(project: Path, layout: dict, g, symbols: list[str], limit: int = MAX
             out["tried"] += 1
             if noticed(cs):
                 out["noticed"] += 1
+                seen.add(key(describe(b, [])))
             else:
                 findings.append(describe(b, cs))
             (folder / b["path"]).write_text(clean[b["path"]], encoding="utf-8")
         out["seconds"] = round(time.monotonic() - start)
         out["untried"] = [key(t) for t in out["untried"]]
+        # an older line that reads the same says nothing about an edited one that was tried
+        out["untried"] += [k for k in (key(describe(b, [])) for b in older) if k not in seen]
     return out
 
 

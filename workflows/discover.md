@@ -13,4 +13,5 @@
    Correct `layout` with their answers. Its fields are in [../reference.md](../reference.md), "State file".
 4. **Suggest `.gitignore` lines** for `.tracespec-junit.xml` and `.tracespec-check.json`; add them only after a yes. `.tracespec/` and `docs/features/` are meant to be committed, by the developer.
 5. **Check it:** `check.py <project root> --doctor`. A missing tool or a test command that cannot run is the developer's environment: stop and say what is missing.
+   A test file that cannot be loaded is named when the baseline is recorded: repair it, or let the runner go on without it (pytest: `--continue-on-collection-errors` in `testCmd`). Tests that are missing in the baseline look new later.
 6. Show a short summary (stack, layout, test command) and go on with [propose.md](propose.md).

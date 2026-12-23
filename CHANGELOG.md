@@ -38,6 +38,16 @@ instead of 21, and the text it loads for one is a third shorter.
   hidden from both, because it quotes tests and code.
 - A project-wide `DRIFT` is no longer shown for the files a change in progress has edited itself.
 - `workflows/build-loop.md` and `templates/review_log.md` are gone; the tool does what they described.
+- **Fewer and shorter test runs.** The last complete run counts for the next check when no file has changed since, whoever started it (`--run` asks for
+  a new one; the archive and an audit always run the tests). While an agent works on a criterion, only the tests of that criterion run (pytest,
+  vitest, jest, gotestsum, `dotnet test`, Maven).
+- **One coder builds all tasks of a change** instead of a new one for each, which had to read the documents and the code again.
+- **`--strength` breaks only the lines that the change wrote or edited,** no longer everything in a function it touched.
+- **Tests that name the criteria of another list** and were there before the change no longer stop it (`TEST009`, one line for all of them), and
+  a new criterion gets a number that no test has in its name.
+- **A baseline that misses tests is noticed:** a test file that cannot be loaded is named, and nothing is recorded when it stopped the whole run. The
+  Python preset goes on without such a file.
+- A finding that comes many times is printed five times and then counted.
 - **The approval confirms the open assumptions it shows.** Before, each had to be set to confirmed in the document first. An open question still
   blocks the approval.
 

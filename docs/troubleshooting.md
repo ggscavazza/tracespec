@@ -15,6 +15,9 @@ start a new session. Check that `~/.claude/skills/tracespec/SKILL.md` and `~/.cl
 `layout.junit` says. Run `testCmd` yourself to see why. Node with jest needs `jest-junit`; Go needs `gotestsum`; .NET needs the JUnit
 logger package.
 
+**`NOT RECORDED: ... could not be loaded, and no other test ran`.** pytest stops at a test file that it cannot import. Repair the file, or add
+`--continue-on-collection-errors` to `layout.testCmd`. A baseline without the other tests would make each of them look new later.
+
 **`no .tracespec.json found`.** Run the command inside the project, or pass the project path. The first `/tracespec propose` creates it.
 
 **A build agent's search is refused.** The search would read a file that is hidden from it, and the message names the file. The agent can

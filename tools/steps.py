@@ -153,8 +153,10 @@ def _task(s: Situation, tid: str, task: dict) -> Step:
             return done
         n, before = len(tries), tries[-1][1]
         idea = [f"This attempt: {tries[-1][2]}"] if tries[-1][2] else []
+        known = n > 1 or any(t != tid and records.attempts(s.ch["dir"] / "build_loop.md", t) for t in tracing.parse_tasks(s.ch["tasks_text"]))
         return Step(f"{title}: attempt {n} of {max(n, MAX_ATTEMPTS)}", [
-            "start the agent tracespec-coder with exactly this, and nothing about how a test checks something:",
+            ("send the tracespec-coder that built the task before (it knows the documents and the code already; start a new one only when it is "
+             "gone)" if known else "start the agent tracespec-coder with") + " exactly this, and nothing about how a test checks something:",
             *s.hand_over(f"Task: {tid} {task['text']}", f"Criteria before this attempt: {before}", *idea), "check.py <project> --go",
             f"(only when nothing is left to build in {tid}: check.py <project> --task-done {tid} --go)"], "workflows/apply.md, Code")
     if tries and seen is not None and seen != tree:                                     # for example, a wrong test was corrected

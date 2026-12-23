@@ -180,6 +180,20 @@ def head_commit(project: Path) -> str | None:
     return (_git(project, "rev-parse", "--verify", "-q", "HEAD") or "").strip()
 
 
+def changed_lines(project: Path, start: str, rel: str) -> set[int] | None:
+    """The numbers of the lines of a file that are new or edited since a commit, and of those next to a deleted one; None when that is
+    every line, or git cannot tell."""
+    if _git(project, "cat-file", "-e", f"{start}:./{rel}") is None:
+        return None
+    diff = _git(project, "diff", "--no-ext-diff", "--no-color", "-U0", start, "--", rel)
+    if diff is None:
+        return None
+    out: set[int] = set()
+    for first, count in re.findall(r"(?m)^@@ -\S+ \+(\d+)(?:,(\d+))? @@", diff):
+        out.update(range(int(first), int(first) + (int(count or 1) or 2)))
+    return out
+
+
 def _default_branch_ref(project: Path) -> str | None:
     """The default branch when another branch is checked out: what it holds was not committed for this change, but arrived by
     a merge or a rebase. The remote one when there is one, since a local one may hold this change's own commits."""

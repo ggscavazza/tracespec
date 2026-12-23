@@ -10,7 +10,7 @@ Discovery writes this file; you can edit it. It tells the tools which paths are 
     "tests": ["tests/**"],
     "code": ["src/**"],
     "protected": [".tracespec.json", ".tracespec-check.json", ".tracespec-junit.xml", ".tracespec/**", "docs/features/**"],
-    "testCmd": ["python", "-m", "pytest", "-q", "--junitxml=.tracespec-junit.xml"],
+    "testCmd": ["python", "-m", "pytest", "-q", "--continue-on-collection-errors", "--junitxml=.tracespec-junit.xml"],
     "testEnv": {},
     "junit": ".tracespec-junit.xml",
     "knownFailing": [],
@@ -28,7 +28,7 @@ Discovery writes this file; you can edit it. It tells the tools which paths are 
 | `tests` | Globs of test files. Hidden from the coder; the only place the test writer may write. |
 | `code` | Globs of code. Hidden from the test writer. A path in both lists counts as a test. |
 | `protected` | Neither build agent may write here. Both may read, except the review log of a change, which quotes tests and code. |
-| `testCmd` | The command (an argument list) that runs the whole suite and writes JUnit XML. |
+| `testCmd` | The command (an argument list) that runs the whole suite and writes JUnit XML. For the tests of single criteria the tool adds the runner's own option (below). |
 | `testEnv` | Extra environment variables for `testCmd`. |
 | `junit` | The JUnit file or glob that `testCmd` writes, relative to the project. |
 | `knownFailing` | Exact names of tests that already failed, as `--baseline` prints them (the short name that findings show also works, unless two tests share it). Never blamed on a change, and never counted as a passing test. |
@@ -46,7 +46,7 @@ Globs use `*` inside a folder and `**` across folders; a plain folder name means
 
 | Stack | Test command it suggests | JUnit output |
 |---|---|---|
-| Python | `python -m pytest -q --junitxml=...` (or `uv run pytest` when `uv.lock` exists) | built in |
+| Python | `python -m pytest -q --continue-on-collection-errors --junitxml=...` (or `uv run pytest` when `uv.lock` exists) | built in |
 | Node, vitest | `npx vitest run --reporter=junit --outputFile=...` | built in |
 | Node, jest | `npx jest --reporters=jest-junit` with `JEST_JUNIT_OUTPUT_*` set | needs the `jest-junit` package |
 | Go | `gotestsum --junitfile ... ./...` | needs `gotestsum` |
@@ -56,6 +56,10 @@ Globs use `*` inside a folder and `**` across folders; a plain folder name means
 
 **CI runs only the Python preset.** Vitest, jest and .NET on Windows and Maven and Go on Linux have been tried by hand on small projects; Gradle has not
 been run. If one is wrong for you, set `testCmd` and `junit` yourself and please open an issue.
+
+**Only some of the tests.** While an agent works on a criterion, it runs only the tests with that number in their name. The tool adds `-k` for
+pytest, `-t` for vitest and jest (one criterion at a time), `-run` for gotestsum, `--filter` for `dotnet test` and `-Dtest` for Maven. With any other
+command, or when nothing is found that way, the whole suite runs. A task is only done after a complete run.
 
 A test is tied to its criterion by the criterion number in its name, in whatever style your runner reports names: `test_AC31_...`,
 `it("AC31 rejects an empty cart")`, `func TestAC31_RejectsEmptyCart`, `[Fact] void AC31_...`.

@@ -6,7 +6,7 @@ For the coordinator, on demand: what a finding code means, the state file, the t
 
 Nothing here is judged by a model. The verdicts come from the tables in the documents, the task list, git, real test runs (JUnit XML) and the trace store. Exit 0: no errors. 1: errors. 2: it could not check. **A gate cannot pass with errors.** Findings for `agent`: fix them in the source document. Findings for `developer`: tell them in plain words. Warnings never block; say what you did about them.
 
-Gates: 1 questions, 2 proposal, 3 tests written, 4 build, 5 close. Gates 3, 4 and 5 run the tests.
+Gates: 1 questions, 2 proposal, 3 tests written, 4 build, 5 close. Gates 3, 4 and 5 run the tests, or take the last complete run of the past hour when no file and no setting of the runner has changed since. `--archive` and `--audit` always run them; `--run` makes any other command do it, for example after an update of installed packages, which are not looked at.
 
 | Check | Rule | Gate |
 |---|---|---|
@@ -24,7 +24,8 @@ Gates: 1 questions, 2 proposal, 3 tests written, 4 build, 5 close. Gates 3, 4 an
 | REF001 / REF002 | Only when `layout.refRequired` or `layout.refPattern` is set: every goal has an external reference, and each matches the pattern | 2 |
 | TASK001 / 002 / 003 | Every ADDED or MODIFIED criterion and every D is in a task; a task serves nothing undefined | 3 |
 | TEST001 | Every criterion has a test **in the run** whose name carries its AC number. A mention in a comment, or a skipped test, does not count | 3 |
-| TEST002 | No test names a criterion that is undefined or that this change removes | 3 |
+| TEST002 | No new test names a criterion that is undefined, and no test one that this change removes | 3 |
+| TEST009 (warning) | Tests from before the change name criteria that no spec defines, for example of another list. They count for nothing, and nothing is to do | 3 |
 | TEST005 | A **new** test (not in the baseline) must name an AC. Existing tests are exempt | 3 |
 | TEST006 (warning) / TEST007 | A new test that already passes: the reviewer looks at it first. **A MODIFIED criterion whose tests still pass is an error** | 3 |
 | TEST003 / TEST004 / TASK004 | Nothing fails (except `knownFailing`); every criterion passes; every task is ticked | 4 |
@@ -39,7 +40,7 @@ There are no matrix files. `check.py --matrix` prints the change's matrix, `--ex
 
 ## Test strength
 
-`check.py --strength [target]` breaks the code of the change (or of a rule, file or symbol) one small thing at a time and runs the linked tests: `>` becomes `>=`, `10000` becomes `10001`, a `raise` or a call disappears, a `return` gives nothing. It works in a temporary copy, never in the working tree. Python code only. It stops after 60 breaks or two minutes and says how many there were; `--limit N` sets the number. `NOT MEASURED` is never a pass: it says why. With `"strength": false` in the layout it never runs; use that when the tests touch real systems.
+`check.py --strength` breaks the lines that the change wrote or edited, and those next to a deleted one (with a target: all code of a rule, file or symbol; without git: all code of the change) one small thing at a time and runs the linked tests: `>` becomes `>=`, `10000` becomes `10001`, a `raise` or a call disappears, a `return` gives nothing. It works in a temporary copy, never in the working tree. Python code only. It stops after 60 breaks or two minutes and says how many there were; `--limit N` sets the number. `NOT MEASURED` is never a pass: it says why. With `"strength": false` in the layout it never runs; use that when the tests touch real systems.
 
 ## State file: `.tracespec.json`
 
@@ -54,7 +55,7 @@ The tools keep it. You edit only `layout`, `checks` and `approveBuild`, together
     "protected": [".tracespec.json", ".tracespec-check.json", ".tracespec-junit.xml", ".tracespec/**", "docs/features/**"],
     "overviewDir": "docs/features",
     "refPattern": "", "refRequired": false, "strength": true,
-    "testCmd": ["python", "-m", "pytest", "-q", "--junitxml=.tracespec-junit.xml"],
+    "testCmd": ["python", "-m", "pytest", "-q", "--continue-on-collection-errors", "--junitxml=.tracespec-junit.xml"],
     "testEnv": {}, "junit": ".tracespec-junit.xml", "knownFailing": []
   },
   "checks": [ { "name": "lint", "cmd": "ruff check ." } ],

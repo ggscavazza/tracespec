@@ -96,7 +96,7 @@ class NextTests(unittest.TestCase):
         self.assertIn("--task-start T-2", self.expect("T-2: Discount"))
         self.ok("--task-start", "T-2")
         out = self.expect("attempt 1 of 3")
-        self.assertIn("start the agent tracespec-coder", out)
+        self.assertIn("send the tracespec-coder that built the task before", out)
         self.assertIn("AC-1 fail, AC-3 fail", out)
         self.assertNotIn("--task-start", out)
         env.write("tests/test_cart.py", TESTS_2)

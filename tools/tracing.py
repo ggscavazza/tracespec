@@ -141,6 +141,7 @@ def build(spec: str, tasks: str | None, cases: list[dict] | None, baseline: list
 
     tests_of: dict[str, list[dict]] = {a: [] for a in ac_rows}
     unknown_ac: dict[str, list[str]] = {}
+    old_unknown: dict[str, list[str]] = {}       # in tests from before the change: numbers of another list
     new_without_ac: list[str] = []
     skipped_only: list[str] = []
     if cases is not None:
@@ -151,7 +152,8 @@ def build(spec: str, tasks: str | None, cases: list[dict] | None, baseline: list
                 if a in tests_of:
                     tests_of[a].append(c)
                 elif a not in other_ac:
-                    unknown_ac.setdefault(a, []).append(c["name"])
+                    old = base is not None and a not in removed_ac and c.get("full", c["name"]) in base
+                    (old_unknown if old else unknown_ac).setdefault(a, []).append(c["name"])
             if base is not None and c.get("full", c["name"]) not in base and not acs:
                 new_without_ac.append(c["name"])
         for a, cs in tests_of.items():
@@ -176,7 +178,7 @@ def build(spec: str, tasks: str | None, cases: list[dict] | None, baseline: list
     task_serves = {t: d["serves"] for t, d in task_rows.items()}
     served = {i for ids in task_serves.values() for i in ids}
     return {"srows": srows, "ac_rows": ac_rows, "rules": rules, "designs": designs, "task_rows": task_rows,
-            "ac_covers": ac_covers, "req_acs": req_acs, "tests_of": tests_of, "unknown_ac": unknown_ac,
+            "ac_covers": ac_covers, "req_acs": req_acs, "tests_of": tests_of, "unknown_ac": unknown_ac, "old_unknown": old_unknown,
             "new_without_ac": new_without_ac, "skipped_only": skipped_only, "task_serves": task_serves,
             "served": served, "ac_result": {a: ac_result(a) for a in ac_rows},
             "req_result": {q: req_result(q) for q in rules}, "ran": cases is not None, "cases": cases or [],
@@ -217,6 +219,10 @@ def check(model: dict, gate: int, tasks_exist: bool, baseline_known: bool, add) 
                 add("TEST002", "error", f"a test names {a}, which this change removes: delete or rewrite it ({', '.join(names[:3])})")
             else:
                 add("TEST002", "error", f"a test names {a}, which the spec does not define: {', '.join(names[:3])}")
+        if m["old_unknown"]:
+            ids = sorted(m["old_unknown"], key=id_key)
+            add("TEST009", "warning", f"{len({n for names in m['old_unknown'].values() for n in names})} test(s) from before this change name "
+                f"criteria that no spec defines ({', '.join(ids[:5])}{' ...' if len(ids) > 5 else ''}): they count for nothing, and nothing is to do")
         for n in m["new_without_ac"]:
             add("TEST005", "error", f"new test '{n}' names no acceptance criterion: add the AC number to its name, "
                 "or remove the test")

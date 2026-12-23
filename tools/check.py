@@ -83,6 +83,7 @@ import living  # noqa: E402
 import overview  # noqa: E402
 import quick  # noqa: E402
 import records  # noqa: E402
+import results  # noqa: E402
 import steps  # noqa: E402
 import store  # noqa: E402
 import strength  # noqa: E402
@@ -90,7 +91,8 @@ import summary  # noqa: E402
 import tracing  # noqa: E402
 from common import (ID_RE, STATE, DocumentError, StateError, active_change, archive_dir, change_dir, changes_dir,  # noqa: E402
                     classify, find_project, fingerprint_code, fingerprint_text, is_known_failing, layout_of, load_state, matches,
-                    overview_path, read_document, runnable, specs_dir, split_cells, table_row, write_atomic)
+                    overview_path, read_document, runnable, specs_dir, split_cells, table_row, test_ids,
+                    write_atomic)
 
 REQUIRED_HEADINGS = ["goal", "existing code facts", "interfaces the tests call", "affected areas"]
 OPEN_ASSUMPTION = re.compile(r"(?mi)^(\|\s*ASM-\d+\s*\|.*\|\s*)open(\s*\|.*)$")      # its status cell
@@ -107,10 +109,15 @@ def read(path: Path) -> str | None:
         return None
 
 
-def run_tests(project: Path, layout: dict):
-    """Run the suite and record the result per criterion with the hashes it depends on (so it can be marked stale)."""
-    import results
-    cases, err = results.run_tests(project, layout, verbose=True)
+def run_tests(project: Path, layout: dict, good=None):
+    """Run the suite and record the result per criterion with the hashes it depends on (so it can be marked stale). good: take the last
+    complete run instead, when no file has changed since and good(its cases) says that nothing has to be tried again."""
+    kept = results.last_run(project, layout) if good else None
+    if kept and good(kept[0]):
+        cases, err = kept[0], None
+        print(f"(no file has changed since the test run of {kept[1]}: its results count)")
+    else:
+        cases, err = results.run_tests(project, layout, verbose=True)
     if not err:
         current.sync(project, layout)
         current.record_run(project, cases, ledger.basis_nodes(project), layout["knownFailing"])
@@ -147,9 +154,30 @@ class Findings:
         return sum(1 for f in self.items if f["severity"] == "error")
 
 
-def print_findings(f: Findings) -> None:
+ALIKE = 5       # so many findings with the same code are printed; the others are counted
+
+
+def print_findings(f: Findings, all_in: str = ".tracespec-check.json") -> None:
+    """The findings, without a flood of the same one. all_in: the file that holds all of them; '' when there is none, then all are printed."""
+    seen: dict[tuple[str, str], int] = {}
     for item in f.items:
-        print(f"{item['code']} {item['severity']} [{item['owner']}] {item['message']}")
+        kind = item["code"], item["severity"]
+        seen[kind] = seen.get(kind, 0) + 1
+        if seen[kind] <= ALIKE or not all_in:
+            print(f"{item['code']} {item['severity']} [{item['owner']}] {item['message']}")
+    for (code, severity), n in seen.items():
+        if n > ALIKE and all_in:
+            print(f"{code} {severity}: {n - ALIKE} more like these (all of them: {all_in})")
+
+
+def show(project: Path, f: Findings, stats: dict, gate: int) -> None:
+    """Print the findings of a check, and write all of them to .tracespec-check.json."""
+    print_findings(f)
+    report = {"gate": gate, "errors": f.errors, "stats": stats, "findings": f.items}
+    try:
+        (project / ".tracespec-check.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
+    except OSError:
+        pass
 
 
 def today() -> str:
@@ -428,8 +456,9 @@ def out_of_scope(project: Path, layout: dict, name: str, feat: dict, text: str) 
 # ---- the evaluation ----------------------------------------------------------------------------------------
 
 def evaluate(project: Path, layout: dict, problems: list[str], change: str | None, gate: int, run: bool,
-             matrix: bool = False, redo_approval: bool = False):
-    """All checks for one gate. Returns (findings, stats, context). context is None without a change to read."""
+             matrix: bool = False, redo_approval: bool = False, fresh: bool = False):
+    """All checks for one gate. Returns (findings, stats, context). context is None without a change to read. fresh: run the tests also
+    when the last run still counts."""
     f = Findings()
     for p in problems:
         f.add("STATE001", "error", p, "developer")
@@ -495,7 +524,8 @@ def evaluate(project: Path, layout: dict, problems: list[str], change: str | Non
     cases = None
     run_info = "not run"
     if gate >= 3 or run or matrix:
-        cases, err = run_tests(project, layout)
+        fails = lambda cases: any(c["status"] in ("fail", "error") and not is_known_failing(c, layout["knownFailing"]) for c in cases)  # noqa: E731
+        cases, err = run_tests(project, layout, None if fresh or run and gate < 4 else lambda cases: gate == 3 or not fails(cases))
         if err:
             f.add("TEST003", "error", "the tests could not be run: " + err, "developer")
             cases = None
@@ -552,7 +582,7 @@ def detect(project: Path) -> dict:
     if has("pyproject.toml", "setup.py", "setup.cfg", "requirements.txt", "pytest.ini"):
         runner = ["uv", "run", "pytest"] if has("uv.lock") else ["python", "-m", "pytest"]
         return {"stack": "python", "tests": ["tests/**", "**/test_*.py", "**/*_test.py"], "code": ["**/*.py"],
-                "testCmd": runner + ["-q", f"--junitxml={junit}"], "testEnv": {}, "junit": junit}
+                "testCmd": runner + ["-q", results.CARRY_ON, f"--junitxml={junit}"], "testEnv": {}, "junit": junit}
     if has("package.json"):
         pkg = read(project / "package.json") or ""
         tests = ["**/*.test.*", "**/*.spec.*", "test/**", "tests/**", "__tests__/**"]
@@ -589,8 +619,8 @@ def cmd_approve(project, layout, problems, kind, args) -> int:
         print("--approve needs --by \"name\" and --words \"the approver's exact words\"")
         return 2
     gate = 2 if kind == "change" else 5
-    f, stats, ctx = evaluate(project, layout, problems, change, gate, run=gate >= 4, redo_approval=(kind == "change"))
-    print_findings(f)
+    f, stats, ctx = evaluate(project, layout, problems, change, gate, run=gate >= 4, redo_approval=(kind == "change"), fresh="--run" in args)
+    show(project, f, stats, gate)
     if f.errors or ctx is None or ctx["ch"]["proposal"] is None:
         print(f"NOT APPROVED: {f.errors} error(s) to fix first")
         return 1
@@ -687,7 +717,6 @@ def cmd_new(project, layout, args) -> int:
 
 def record_baseline(project: Path, layout: dict, state: dict, change: str | None) -> int:
     """Run the suite before the change and record the names of the existing tests."""
-    import results
     name, feat = active_change(state, change)
     if not name or not feat:
         print("no active change in .tracespec.json: name one with --change NAME, or start one with /tracespec propose")
@@ -695,6 +724,12 @@ def record_baseline(project: Path, layout: dict, state: dict, change: str | None
     cases, err = results.run_tests(project, layout, verbose=True)
     if err:
         print("CANNOT RUN: " + err)
+        return 2
+    lost = results.incomplete(cases)
+    hint = ("" if results.CARRY_ON in layout["testCmd"] or "loaded" not in lost else
+            f" Add {results.CARRY_ON} to layout.testCmd, so that one such file does not stop the others.")
+    if hint and all(c["reason"] == "collection failure" for c in cases):
+        print(f"NOT RECORDED: {lost}, and no other test ran. Every test would look new later.{hint}")
         return 2
     dirty = ledger.changed_files(project) or []
     for old in ("baselineTests", "baselineDirty"):        # moved out of the state file
@@ -706,6 +741,8 @@ def record_baseline(project: Path, layout: dict, state: dict, change: str | None
     save_state(project, state)
     bad = [c for c in cases if c["status"] in ("fail", "error")]
     print(f"baseline recorded: {len(cases)} tests, {len(bad)} failing, {len(dirty)} uncommitted file(s)")
+    if lost:
+        print(f"WARNING: the list of tests may be incomplete: {lost}. A test that is missing in it looks new later.{hint}")
     for c in bad:
         print(f"FAIL {c['full']} -- {c['reason']}")
     if bad:
@@ -768,15 +805,23 @@ def cmd_task_done(project, layout, args) -> int:
     removed = {r["id"] for r in ch["rows"] if r["op"] == "REMOVED"}      # a removed criterion has no test any more
     acs = [i for i in tasks[tid]["serves"] if i.startswith("AC-") and i not in removed]
     if acs:
-        cases, err = run_tests(project, layout)
+        later = {i for t, d in tasks.items() if t != tid and not d["done"] for i in d["serves"]}      # still expected to fail
+
+        def judge(cases: list[dict]) -> tuple[list[str], list[dict], list[dict]]:
+            """(criteria without a passing test, the failing tests, those of them that this task broke)"""
+            passing = ledger.passing_ids(layout, cases)
+            failing = [c for c in cases if c["status"] in ("fail", "error") and not is_known_failing(c, layout["knownFailing"])]
+            return [a for a in acs if a not in passing], failing, [c for c in failing if not set(c["ids"]) & (later | set(acs))]
+
+        def fine(cases: list[dict]) -> bool:
+            missing, _failing, broken = judge(cases)
+            return not missing and not broken
+
+        cases, err = run_tests(project, layout, None if "--run" in args else fine)
         if err:
             print("CANNOT RUN: " + err)
             return 2
-        passing = ledger.passing_ids(layout, cases)
-        missing = [a for a in acs if a not in passing]
-        later = {i for t, d in tasks.items() if t != tid and not d["done"] for i in d["serves"]}      # still expected to fail
-        failing = [c for c in cases if c["status"] in ("fail", "error") and not is_known_failing(c, layout["knownFailing"])]
-        broken = [c for c in failing if not set(c["ids"]) & (later | set(acs))]
+        missing, failing, broken = judge(cases)
         if missing or broken:
             why = "; ".join([f"no passing test for {', '.join(missing)}"] * bool(missing) + [f"{len(broken)} other test(s) fail"] * bool(broken))
             print(f"NOT DONE: {why}")
@@ -912,8 +957,8 @@ def cmd_archive(project, layout, problems, args) -> int:
     if "--ir-open" in args and not (ir or "").isdigit():
         print("--ir-open N: the number of independent-review findings that are still open (leave it out: the review log says it)")
         return 2
-    f, stats, ctx = evaluate(project, layout, problems, opt(args, "--change"), 5, run=True)
-    print_findings(f)
+    f, stats, ctx = evaluate(project, layout, problems, opt(args, "--change"), 5, run=True, fresh=True)      # nothing is locked on an older run
+    show(project, f, stats, 5)
     if f.errors or ctx is None or ctx["ch"]["proposal"] is None:
         print(f"NOT ARCHIVED: {f.errors} error(s) to fix first")
         return 1
@@ -1068,11 +1113,13 @@ def cmd_strength(project, layout, args) -> int:
         print(f"NOT MEASURED: no code is linked to {target or name}"
               + ("" if target else " (--task-start before a task and --task-done after it record the code)"))
         return 2
-    r = strength.measure(project, layout, g, symbols, limit)
+    start = (feat or {}).get("startCommit") if not target else None      # only what this change edited: the rest was there before
+    edited = {p: ledger.changed_lines(project, start, p) for p in {s.split("::")[0] for s in symbols}} if start else {}
+    r = strength.measure(project, layout, g, symbols, limit, edited=edited)
     f = Findings()
     for text in r["findings"]:
         f.add("STRENGTH001", "warning", text)
-    print_findings(f)
+    print_findings(f, "")
     if r["skipped"]:
         print(f"not Python, so not measured: {', '.join(r['skipped'])}")
     if r.get("problem"):
@@ -1375,8 +1422,12 @@ def cmd_init(folder: Path) -> int:
 
 
 def next_ids(project: Path) -> dict[str, int]:
-    """The next free number of every project-wide ID: over the living specs and all changes in progress."""
+    """The next free number of every project-wide ID: over the living specs, all changes in progress and the names of the tests. An old
+    test may carry a number of another list, and must not count for a new criterion."""
+    layout, _ = layout_of(project)
     used = set(living.all_ids(living.load_living(project)))
+    used |= {i for name in results.names_seen(project) for i in test_ids(name)}
+    used |= {i for s in current.current_symbols(project).values() if classify(s["path"], layout) == "test" for i in test_ids(s["name"])}
     root = changes_dir(project)
     if root.is_dir():
         for d in root.iterdir():
@@ -1653,7 +1704,7 @@ def dispatch(project: Path, layout: dict, problems: list[str], args: list[str]) 
 
     gate = int_opt(args, "--gate", 0, 0, 5)
     f, stats, ctx = evaluate(project, layout, problems, change, gate, run="--run" in args or gate >= 4,
-                             matrix="--matrix" in args)
+                             matrix="--matrix" in args, fresh="--run" in args)
     rc = finish(project, f, stats, gate)
     if gate >= 3 and rc == 0:                   # for --next: this gate passed for these files
         current.note(project, f"{ctx['name']}:gate{min(gate, 4)}", steps.evidence(project, ctx["ch"]))
@@ -1667,12 +1718,7 @@ def dispatch(project: Path, layout: dict, problems: list[str], args: list[str]) 
 
 
 def finish(project: Path, f: Findings, stats: dict, gate: int) -> int:
-    print_findings(f)
-    report = {"gate": gate, "errors": f.errors, "stats": stats, "findings": f.items}
-    try:
-        (project / ".tracespec-check.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
-    except OSError:
-        pass
+    show(project, f, stats, gate)
     print(f"{f.errors} error(s)" + (f"; {json.dumps(stats)}" if stats else ""))
     return 1 if f.errors else 0
 

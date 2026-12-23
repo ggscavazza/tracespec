@@ -44,12 +44,12 @@ python check.py <project> [options]
 | Command | Purpose |
 |---|---|
 | *(no option)* | Structural checks of the active change |
-| `--gate N` | Checks for a phase: 1 questions, 2 proposal, 3 tests written, 4 build, 5 close. Gates 3, 4 and 5 run the tests. |
-| `--run` | Run the tests as part of a check that would not run them on its own |
+| `--gate N` | Checks for a phase: 1 questions, 2 proposal, 3 tests written, 4 build, 5 close. Gates 3, 4 and 5 run the tests, or take the last complete run of the past hour when no file has changed since. `--archive` and `--audit` always run them. |
+| `--run` | Run the tests as part of a check that would not run them on its own, or again although the last run still counts |
 | `--change NAME` | A change other than the active one |
 | `--matrix` | Run the tests and print the change's traceability matrix |
 | `--audit [--no-run] [--ci]` | Compare the working tree with the baseline. `--no-run` does the hash checks only. Exit 1 on any error. |
-| `--strength [TARGET] [--limit N]` | Would the tests notice wrong code? Breaks the code of the active change (or of a rule, criterion, file, symbol or capability) one small thing at a time, in a temporary copy, and runs the linked tests. Every break that no test noticed is a warning. Python code only; at most 60 breaks (`--limit`) and about two minutes. Exit 2 with `NOT MEASURED` and the reason when it could not tell. |
+| `--strength [TARGET] [--limit N]` | Would the tests notice wrong code? Breaks the lines that the active change wrote or edited (with a target: all code of that rule, criterion, file, symbol or capability) one small thing at a time, in a temporary copy, and runs the linked tests. Every break that no test noticed is a warning. Python code only; at most 60 breaks (`--limit`) and about two minutes. Exit 2 with `NOT MEASURED` and the reason when it could not tell. |
 
 ### Commands that write
 
@@ -58,7 +58,7 @@ The tool does the bookkeeping; the build agents cannot write these.
 | Command | Purpose |
 |---|---|
 | `--new NAME [--tier small\|standard] [--title "..."]` | Start a change: its entry in `.tracespec.json`, its folder, and the baseline |
-| `--baseline` | Run the suite and record the existing tests and uncommitted files (`--new` does it too) |
+| `--baseline` | Run the suite and record the existing tests and uncommitted files (`--new` does it too). It warns when the list may be incomplete, and records nothing when a file that cannot be loaded stopped the whole run |
 | `--approve change --by NAME --words "..."` | Record the developer's approval of the proposal, and the commit the scope check starts from. Refuses on any error. |
 | `--approve build --by NAME --words "..."` | Record a build approval (needed only with [`approveBuild`](customization.md)) |
 | `--amend --note "..."` | Record an edit of an approved proposal, design or task list that changed no delta row |
@@ -142,11 +142,12 @@ Warnings never fail a gate. Errors do.
 | GATE001 | The proposal is not approved yet |
 | TASK000, TASK001, TASK002, TASK003, TASK004 | No task list; a criterion or decision is in no task; a task serves something undefined; a task is not done |
 | TEST001 | A criterion has no test in the run |
-| TEST002 | A test names a criterion that is undefined or that the change removes |
+| TEST002 | A new test names a criterion that is undefined, or any test one that the change removes |
 | TEST003, TEST004 | Tests cannot run or fail; a criterion has no passing test |
 | TEST005 | A new test names no criterion |
 | TEST006, TEST007 | A new test already passes, so the reviewer looks at it first (warning); a modified criterion's tests still pass (error) |
 | TEST008 | No baseline of existing tests is recorded (warning) |
+| TEST009 | Tests from before the change name criteria that no spec defines, for example of another list: they do not count (warning, one line for all of them) |
 | CHG001, CHG002 | A changed file, uncommitted or committed since the approval, lies outside "Affected areas"; the scope check was skipped because there is no git repository, or it could not see the commits (a warning) |
 | LINK001 | A rule or criterion has no code recorded on its tasks (warning) |
 | STRENGTH001 | `--strength` changed the code and no linked test noticed: a missing test, a case the spec does not mention, or a change nobody could see (warning). In a change it becomes a finding ST-n that has to be settled before the archive |
