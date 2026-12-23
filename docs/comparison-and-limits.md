@@ -32,4 +32,4 @@ trace down to functions, and an audit for drift after shipping.**
 - Tamper-evident, not tamper-proof: anyone with write access can rewrite spec, baseline and ledger together.
 - Symbols are exact for Python, good with universal-ctags, approximate otherwise. The other test commands have been tried by hand, not in CI.
 - Tests are not run automatically (they are slow). A recorded result is marked stale when something it depended on changes.
-- Tested on Python 3.10, 3.12, 3.13 and 3.14, on Linux and Windows. macOS is covered by CI only.
+- Tested on Python 3.10, 3.12, 3.13 and 3.14, on Linux and Windows. macOS is covered only by a weekly run on GitHub.

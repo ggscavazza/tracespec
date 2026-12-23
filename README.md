@@ -168,7 +168,7 @@ It is too much for a prototype or a one-line change. Several agents and document
 Claude Code directly, and on a small, clearly described task that may not give you a better result. Whether it does on larger work has not been
 measured yet; [`bench/`](bench/README.md) is there to find out. [Comparison and limits](docs/comparison-and-limits.md) lists what it cannot do.
 
-**Status: early (0.x).** It works end to end, and CI tests it on Linux, macOS and Windows. The files it writes into your project may still
+**Status: early (0.x).** It works end to end, and CI tests it on Linux and Windows, and once a week on macOS. The files it writes into your project may still
 change before 1.0; the [changelog](CHANGELOG.md) says when they do.
 
 ## Documentation

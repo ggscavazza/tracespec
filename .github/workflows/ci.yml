@@ -21,7 +21,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        os: [ubuntu-latest, windows-latest]      # macOS: macos.yml, once a week
         python: ['3.10', '3.12', '3.14']
     steps:
       - name: Check out

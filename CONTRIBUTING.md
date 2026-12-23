@@ -4,6 +4,9 @@ Thanks for helping improve TraceSpec. This project is small, so the process is l
 
 ## How to contribute
 
+New here? The [good first issues](https://github.com/knrl/tracespec/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22) are small and
+say where to start.
+
 - **Typos, small docs fixes, obvious bugs with a test:** open a pull request directly.
 - **Anything else** (a new check, a new command, a change to the process or to how something behaves): open an issue first, using
   [the forms](https://github.com/knrl/tracespec/issues/new/choose). TraceSpec runs inside agents, test runners and repositories we
@@ -24,7 +27,7 @@ cd tracespec/tools
 python -m unittest discover -s . -p "test_*.py"
 ```
 
-CI runs those tests on Linux, macOS and Windows, and CodeQL on the Python code. A green local run on your machine is the best
+CI runs those tests on Linux and Windows, and CodeQL on the Python code. The macOS workflow runs them once a week. A green local run on your machine is the best
 predictor of a green CI run. A few tests need `git`; they skip themselves when it is missing.
 
 To try the skill itself, install it from your checkout and restart Claude Code:
@@ -81,7 +84,8 @@ These are what make a check worth trusting. A pull request that breaks one needs
 
 ## Releases
 
-Maintainers: update `VERSION` and `CHANGELOG.md`, push to `main` and wait until CI has passed on all three systems. Then tag `vX.Y.Z` and push the
+Maintainers: update `VERSION` and `CHANGELOG.md`, push to `main` and wait until CI has passed. Start the macOS workflow by
+hand as well; when GitHub has no machine for it, release without it and say so. Then tag `vX.Y.Z` and push the
 tag. The release workflow checks that the tag
 matches `VERSION`, runs the tests, and publishes a GitHub release with that version's changelog section.
 
