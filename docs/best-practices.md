@@ -113,5 +113,5 @@ They never block. Without them the layer is still refreshed at the start of ever
 - A comment edited inside a function counts as a change to it.
 - Tamper-evident, not tamper-proof: anyone with write access can rewrite the spec, baseline and ledger together. Git history and
   code review are the real protection.
-- Symbols are exact for Python, good with universal-ctags, and approximate otherwise. Only the Python preset has been exercised, so
+- Symbols are exact for Python, good with universal-ctags, and approximate otherwise. CI runs only the Python preset, so
   for another stack check with `--doctor` that the JUnit report really is written.

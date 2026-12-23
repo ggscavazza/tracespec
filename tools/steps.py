@@ -7,6 +7,7 @@ every other step is for an agent, the coordinator or the developer, and says exa
 """
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import current
@@ -62,22 +63,26 @@ def documents(project: Path, ch: dict) -> str:
     return ", ".join(p.relative_to(project).as_posix() for p in names)
 
 
-def test_work(project: Path, layout: dict, ops: dict[str, str], tasks: dict[str, dict]) -> tuple[list[str], list[str], list[str]]:
+def test_work(project: Path, layout: dict, ops: dict[str, str], tasks: dict[str, dict], mentions: set[str]) -> tuple[list[str], list[str], list[str]]:
     """What is left for the test writer: criteria without a test, modified ones whose tests are as they were at the last archive, and
-    removed ones that a test still names."""
+    removed ones that a test still names. mentions: numbers that stood in the text of a test file before the change (sample data, a comment)
+    without a test of that name; for them only the name of a test counts."""
     syms, files = current.current_symbols(project), current.current_files(project)
     acs = {i for i in ops if i.startswith("AC-")}
-    nodes, edges = links.test_links(project, layout, acs, syms, files)
+    _nodes, edges = links.test_links(project, layout, acs, syms, files)
     tests: dict[str, list[str]] = {}
     for t, ac, _k in edges:
-        tests.setdefault(ac, []).append(t)
+        if "::" in t or ops[ac] != "ADDED" or ac not in mentions:
+            tests.setdefault(ac, []).append(t)
     old: dict[str, str] = {}
     for cap in living.load_living(project):
         base = store.read_baseline(project, cap)
         old.update({i: h for i, (kind, _t, h) in (base or {"nodes": {}})["nodes"].items() if kind == "test"})
+    unedited = current.unchanged(old, syms) | {f for f, h in files.items() if old.get(f) == h}
+    as_it_was = lambda test: test in unedited or test.split("::")[0] in unedited  # noqa: E731    (the archive may know only its file)
     built = {i for t in tasks.values() if t["done"] for i in t["serves"]}
     missing = [a for a in acs if ops[a] != "REMOVED" and not tests.get(a)]
-    same = [a for a in acs if ops[a] == "MODIFIED" and a not in built and tests.get(a) and all(old.get(t) == nodes[t][2] for t in tests[a])]
+    same = [a for a in acs if ops[a] == "MODIFIED" and a not in built and tests.get(a) and all(as_it_was(t) for t in tests[a])]
     left = [a for a in acs if ops[a] == "REMOVED" and any("::" in t for t in tests.get(a, []))]
     return tuple(sorted(x, key=living.id_key) for x in (missing, same, left))
 
@@ -92,6 +97,10 @@ class Situation:
         self.project, self.layout, self.name, self.feat, self.ch, self.ops = project, layout, name, feat, ch, ops
         self.has_baseline, self.checks, self.overview_gaps, self.build_approved = has_baseline, checks, overview_gaps, build_approved
         self.skipped = feat.get("skipped") or {}
+        try:
+            self.mentions = set(json.loads((ch["dir"] / "baseline.json").read_text(encoding="utf-8")).get("mentions") or [])
+        except (OSError, ValueError):
+            self.mentions = set()
 
     def noted(self, key: str) -> str | None:
         return current.noted(self.project, f"{self.name}:{key}")
@@ -108,7 +117,7 @@ def after_approval(s: Situation) -> Step:
     first = next((n for n, t in enumerate(tasks) if serves_ac(t)), len(tasks))
     before_tests = [t for t in list(tasks)[:first] if not tasks[t]["done"]]
     started = any(tasks[t]["done"] for t in tasks if serves_ac(t))
-    missing, same, left = test_work(s.project, s.layout, s.ops, tasks)
+    missing, same, left = test_work(s.project, s.layout, s.ops, tasks, s.mentions)
     if not s.has_baseline and not started and missing:
         return Step("record the tests that exist before the change", auto=["--baseline"])
     if before_tests and not started:

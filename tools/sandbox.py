@@ -16,7 +16,7 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 
 import results
-from common import INTERNAL, walk_files
+from common import INTERNAL, runnable, walk_files
 
 
 def project_files(project: Path) -> list[str]:
@@ -31,6 +31,34 @@ def project_files(project: Path) -> list[str]:
     return sorted({f for f in listed if f and not f.startswith(f"{INTERNAL}/cache/") and (project / f).is_file()})
 
 
+def _link(target: Path, link: Path) -> None:
+    """A link to a folder. On Windows a junction: a symbolic link needs extra rights there."""
+    if os.name == "nt":
+        import _winapi
+        _winapi.CreateJunction(str(target), str(link))
+    else:
+        link.symlink_to(target, target_is_directory=True)
+
+
+@contextlib.contextmanager
+def installed_packages(project: Path, copy: Path):
+    """Node looks for its packages in node_modules next to package.json, which is not part of the copy: link the installed ones. The links are
+    taken away before the copy is deleted, so that the deletion can never follow one into the project."""
+    links = []
+    try:
+        for manifest in list(copy.rglob("package.json")):       # listed first: never look inside a link
+            real = project / manifest.parent.relative_to(copy) / "node_modules"
+            if real.is_dir() and not (manifest.parent / "node_modules").exists():
+                links.append(manifest.parent / "node_modules")
+                with contextlib.suppress(OSError, ImportError, AttributeError):
+                    _link(real, links[-1])
+        yield
+    finally:
+        for link in links:
+            with contextlib.suppress(OSError):
+                os.rmdir(link) if os.name == "nt" else link.unlink()
+
+
 @contextlib.contextmanager
 def copy_of(project: Path):
     """The path of a copy of the project's files."""
@@ -40,7 +68,8 @@ def copy_of(project: Path):
         for rel in project_files(project):
             (dest / rel).parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(project / rel, dest / rel)
-        yield dest
+        with installed_packages(project, dest):
+            yield dest
 
 
 @contextlib.contextmanager
@@ -68,7 +97,7 @@ def _command(project: Path, copy: Path, layout: dict, extra: list[str]) -> list[
     program = layout["testCmd"][0]
     if not (copy / program).is_file() and (project / program).is_file():     # a program inside the project that is not copied (.venv/bin/python)
         cmd[0] = str(project / program)
-    return cmd + extra
+    return runnable(cmd, copy) + extra
 
 
 def _stop(p: subprocess.Popen) -> None:

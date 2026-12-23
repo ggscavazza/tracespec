@@ -9,7 +9,7 @@ No. Git adds the scope check (no file changed outside the change's "Affected are
 
 **Which languages does it work with?**
 Any whose test runner can write JUnit XML. Symbols are exact for Python, good for other languages if universal-ctags is installed, and
-approximate otherwise. Only the Python stack preset has been exercised in tests; see [Customization](customization.md#stack-presets).
+approximate otherwise. The test commands for other languages have been tried by hand, not in CI; see [Customization](customization.md#stack-presets).
 
 **How is it different from OpenSpec, Spec Kit, Kiro or BMAD?**
 It shares the per-change, spec-first workflow, and its living specs and deltas are inspired by [OpenSpec](https://github.com/Fission-AI/OpenSpec).

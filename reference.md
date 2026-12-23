@@ -12,7 +12,7 @@ Gates: 1 questions, 2 proposal, 3 tests written, 4 build, 5 close. Gates 3, 4 an
 |---|---|---|
 | SPEC001 / SPEC004 / SPEC014 | After the merge, every rule has a criterion and every criterion covers a rule of its capability | 2 |
 | SPEC005 | Every FR, NFR and D names its source (Q, ASM, OPEN, G) | 2 |
-| SPEC007 / SPEC008 / SPEC009 / SPEC013 | No open ASM or OPEN; the required sections exist; no TBD or placeholder; "Affected areas" lists a path | 2 |
+| SPEC007 / SPEC008 / SPEC009 / SPEC013 | No open question (OPEN); an open assumption (ASM) is confirmed with the approval, and an error after it; the required sections exist; no TBD or placeholder; "Affected areas" lists a path | 2 |
 | DELTA001 / 002 / 005 / 011 | ADDED must be new and unique project-wide; MODIFIED and REMOVED must exist; no clash with another active change | 2 |
 | DELTA008 / 009 / 012 | Rows have their columns, no more and no fewer (a pipe inside a cell is written `\|`); a new capability has a Purpose; the change has delta rows | 2 |
 | SPEC010 | An approved delta row changed: new draft version, approve again | any |

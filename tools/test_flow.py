@@ -321,11 +321,26 @@ class ProposalTests(unittest.TestCase):
             env = Env(tmp)
             d = env.add_change("add-cart", DELTA_1, TASKS_OPEN, design=DESIGN.replace("## Affected areas", "## Other"))
             p = d / "proposal.md"
-            p.write_text(p.read_text().replace("| confirmed |", "| open |"))
+            p.write_text(p.read_text().replace("| ASM-1 | Integers only | confirmed |", "| OPEN-1 | Which currency? | open |"))
             c = env.codes(2)
             self.assertIn("SPEC007", c)
             self.assertIn("SPEC008", c)
             self.assertIn("SPEC013", c)
+
+    def test_the_approval_confirms_the_open_assumptions(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            env = Env(tmp)
+            p = env.add_change("add-cart", DELTA_1, TASKS_OPEN) / "proposal.md"
+            p.write_text(p.read_text().replace("| confirmed |", "| open |"))
+            self.assertNotIn("SPEC007", env.codes(2))
+            rc, out = env.run("--next")
+            self.assertIn("Assumptions that this accepts:", out)
+            self.assertIn("ASM-1 Integers only", out)
+            self.assertEqual(env.approve()[0], 0)
+            self.assertIn("| ASM-1 | Integers only | confirmed | Q-1 |", p.read_text())
+            self.assertNotIn("SPEC012", env.codes(3))                                          # the approval covers the new status
+            p.write_text(p.read_text().replace("| confirmed |", "| open |"))
+            self.assertIn("SPEC007", env.codes(3))                                             # added later: nobody has confirmed it
 
     def test_approve_records_everything_and_refuses_with_errors(self):
         with tempfile.TemporaryDirectory() as tmp:

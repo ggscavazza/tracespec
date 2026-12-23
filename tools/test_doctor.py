@@ -160,6 +160,17 @@ class DoctorTests(unittest.TestCase):
             fails = messages(doctor.doctor(root, agents, run=False), "FAIL")
             self.assertTrue(any("let a read" in m for m in fails), fails)
 
+    def test_tests_and_code_in_one_folder_are_probed_with_a_file_that_is_hidden(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = make_project(tmp)
+            layout = {"tests": ["tools/test_*.py"], "code": ["tools/*.py"]}
+            (root / ".tracespec.json").write_text(json.dumps({"layout": layout, "changes": {}}))
+            full = common.layout_of(root)[0]
+            self.assertEqual(doctor.hidden_example(full, "test"), "tools/test_probe.py")
+            self.assertEqual(doctor.hidden_example(full, "code"), "tools/probe.py")
+            for role in ("coder", "tester"):
+                self.assertIsNone(doctor.smoke_test(sys.executable, INSTALL.parent / "tools" / "guard.py", role, root, full))
+
     def test_a_test_command_that_is_not_installed_is_a_problem(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = make_project(tmp, test_cmd=["no-such-test-runner-xyz", "run"])

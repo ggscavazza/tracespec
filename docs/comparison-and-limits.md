@@ -27,9 +27,9 @@ trace down to functions, and an audit for drift after shipping.**
   for the right thing. When all tests pass but are too weak to notice a slip in the code you edited, the tool warns and does not refuse.
 - It is not cheap. Several agents and documents per change use several times the tokens and time of asking Claude Code directly. For a small,
   clearly described task that may not give you a better result; the [benchmark](../bench/README.md) has no published results yet.
-- No call graph: a change in a function does not flag the functions that call it ([roadmap](roadmap.md)).
+- No call graph: a change in a function does not flag the functions that call it ([why](roadmap.md#decided-against)).
 - A comment edited inside a function changes that function's hash.
 - Tamper-evident, not tamper-proof: anyone with write access can rewrite spec, baseline and ledger together.
-- Symbols are exact for Python, good with universal-ctags, approximate otherwise. Only the Python stack preset has been exercised.
+- Symbols are exact for Python, good with universal-ctags, approximate otherwise. The other test commands have been tried by hand, not in CI.
 - Tests are not run automatically (they are slow). A recorded result is marked stale when something it depended on changes.
 - Tested on Python 3.10, 3.12, 3.13 and 3.14, on Linux and Windows. macOS is covered by CI only.

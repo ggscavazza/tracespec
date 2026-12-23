@@ -215,6 +215,18 @@ class SandboxTests(unittest.TestCase):
             self.assertTrue((folder / "shop/cart.py").is_file())
             self.assertFalse((folder / "node_modules").exists())
 
+    def test_installed_node_packages_are_linked_and_survive_the_copy(self):
+        env = test_kit.RealEnv(self.tmp.name)
+        env.git_init()
+        env.write(".gitignore", "node_modules/\n")
+        env.write("web/package.json", "{}")
+        env.write("web/node_modules/x/package.json", "{}")
+        env.write("web/node_modules/x/index.js", "x")
+        with sandbox.copy_of(env.root) as folder:
+            self.assertEqual((folder / "web/node_modules/x/index.js").read_text(), "x")
+        self.assertFalse(folder.exists())
+        self.assertEqual((env.root / "web/node_modules/x/index.js").read_text(), "x")         # deleting the copy took only the link
+
     def test_the_tests_run_against_the_copy(self):
         env = test_kit.RealEnv(self.tmp.name)
         layout = common.layout_of(env.root)[0]

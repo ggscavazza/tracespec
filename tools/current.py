@@ -52,14 +52,16 @@ def sync(project: Path, layout: dict) -> dict:
                 stats["rehashed"] += 1
             seen.add(rel)
             stats["files"] += 1
-            if parsed.get(rel) != h:
+            key = f"{symbols.VERSION}:{h}"               # what an older version cached is read again
+            if parsed.get(rel) != key:
                 try:
                     text = path.read_text(encoding="utf-8", errors="replace")
                 except OSError:
                     continue
                 res = ({"resolver": "binary", "symbols": []} if chr(0) in text       # a binary file has no symbols to link
                        else symbols.resolve(project, rel, text))
-                c.execute("INSERT OR REPLACE INTO symcache VALUES (?, ?, ?, ?)", (rel, h, res["resolver"], json.dumps(res["symbols"])))
+                entries = [*res["symbols"], *res.get("old", [])]
+                c.execute("INSERT OR REPLACE INTO symcache VALUES (?, ?, ?, ?)", (rel, key, res["resolver"], json.dumps(entries)))
                 stats["reparsed"] += 1
         for rel in set(known) | set(parsed):
             if rel not in seen:
@@ -69,13 +71,25 @@ def sync(project: Path, layout: dict) -> dict:
     return stats
 
 
-def current_symbols(project: Path) -> dict[str, dict]:
-    """symbol id -> {path, name, kind, start, end, hash}, for every code and test file (after a sync)."""
-    out: dict[str, dict] = {}
+class Symbols(dict):
+    """symbol id -> {path, name, kind, start, end, hash}. A type with members also has `whole`, the hash of all its lines. `old` holds
+    the entries of 0.2.0 that differ, by their id: only the links that it recorded need them (see symbols.old_entries)."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.old: dict[str, dict] = {}
+
+    def add(self, path: str, entries: list[dict]) -> None:
+        for s in entries:
+            (self.old if s["kind"] == symbols.OLD else self)[s["id"]] = dict(s, path=path)
+
+
+def current_symbols(project: Path) -> Symbols:
+    """The symbols of every code and test file (after a sync)."""
+    out = Symbols()
     with store.cache(project) as c:
         for path, blob in c.execute("SELECT path, symbols FROM symcache"):
-            for s in json.loads(blob):
-                out[s["id"]] = dict(s, path=path)
+            out.add(path, json.loads(blob))
     return out
 
 
@@ -87,14 +101,39 @@ def current_files(project: Path) -> dict[str, str]:
 WHOLE_TREE = "*"      # the basis of a result that no baseline links to code yet: any change to any code or test file counts
 
 
-def hash_now(node: str, syms: dict, files: dict) -> str | None:
-    """The current hash of a symbol id ('path::name'), a file path, or WHOLE_TREE (all of them together)."""
+def hash_now(node: str, syms: dict, files: dict, was: str | None = None) -> str | None:
+    """The current hash of a symbol id ('path::name'), a file path, or WHOLE_TREE (all of them together). None when it is gone.
+    was: the recorded hash to compare with. It comes back while it still fits, also when 0.2.0 recorded it for a class with all its members
+    or for a block that has no entry any more."""
     if node == WHOLE_TREE:
         return hashlib.sha1("|".join(f"{p}:{h}" for p, h in sorted(files.items())).encode()).hexdigest()[:16]
     if "::" in node:
-        s = syms.get(node)
-        return s["hash"] if s else None
+        s, old = syms.get(node), getattr(syms, "old", {}).get(node)
+        if was and was in (s and s.get("whole"), old and old["hash"]):
+            return was
+        return s["hash"] if s else old["hash"] if old and was else None
     return files.get(node)
+
+
+def by_hash(syms: Symbols) -> dict[str, list[str]]:
+    """hash -> the symbols that hold that text, to find one that was renamed or moved: one, or all that stand for an entry of 0.2.0."""
+    out: dict[str, list[str]] = {}
+    for sid, s in syms.items():
+        out.setdefault(s["hash"], [sid])
+    for old in syms.old.values():
+        out.setdefault(old["hash"], old["now"])
+    return out
+
+
+def unchanged(recorded: dict[str, str], syms: Symbols) -> set[str]:
+    """The symbols whose text is as it was when these hashes were recorded (id -> hash). One that is not among them counts too, when
+    all its text lies in entries of 0.2.0 that are, and that still fit."""
+    out = {i for i, s in syms.items() if recorded.get(i) in (s["hash"], s.get("whole", s["hash"]))}
+    covered: dict[str, bool] = {}
+    for old in syms.old.values():
+        for i in old["now"]:
+            covered[i] = covered.get(i, True) and recorded.get(old["id"]) == old["hash"]
+    return out | {i for i, fits in covered.items() if fits}
 
 
 # ---- task snapshots ----------------------------------------------------------------------------------------
@@ -118,11 +157,9 @@ def touched_since(project: Path, layout: dict, task: str) -> list[dict] | None:
     if not before:
         return None
     sync(project, layout)
-    out = []
-    for i, s in sorted(current_symbols(project).items()):
-        if classify(s["path"], layout) == "code" and before.get(i) != s["hash"]:
-            out.append(s)
-    return out
+    syms = current_symbols(project)
+    same = unchanged(before, syms)
+    return [s for i, s in sorted(syms.items()) if i not in same and classify(s["path"], layout) == "code"]
 
 
 def drop_snapshot(project: Path, task: str) -> None:
@@ -155,9 +192,9 @@ def drop_notes(project: Path, change: str) -> None:
 
 # ---- test runs, and when they go stale ---------------------------------------------------------------------
 
-def record_run(project: Path, cases: list[dict], basis: dict[str, list[str]], known=()) -> None:
+def record_run(project: Path, cases: list[dict], basis: dict[str, dict[str, str]], known=()) -> None:
     """Store the result of a run per acceptance criterion, with the hash of every node it depends on at that moment.
-    basis: criterion -> the test and code nodes linked to it in the baseline. known: layout.knownFailing."""
+    basis: criterion -> the test and code nodes linked to it in the baseline, with their recorded hashes. known: layout.knownFailing."""
     syms, files = current_symbols(project), current_files(project)
     by_ac: dict[str, list[dict]] = {}
     for case in cases:
@@ -171,8 +208,9 @@ def record_run(project: Path, cases: list[dict], basis: dict[str, list[str]], kn
         for ac in sorted(set(by_ac) | set(basis)):
             status = criterion_result(by_ac.get(ac, []), known)
             c.execute("INSERT INTO acrun VALUES (?, ?, ?, ?)", (ac, status, json.dumps([x["name"] for x in by_ac.get(ac, [])]), now))
-            for node in basis.get(ac) or [WHOLE_TREE]:     # a criterion of a change in flight has no baseline yet
-                h = hash_now(node, syms, files)
+            nodes = basis.get(ac) or [WHOLE_TREE]          # a criterion of a change in flight has no baseline yet
+            for node in nodes:
+                h = hash_now(node, syms, files, nodes[node] if isinstance(nodes, dict) else None)
                 if h:
                     c.execute("INSERT OR REPLACE INTO acbasis VALUES (?, ?, ?)", (ac, node, h))
 
@@ -185,6 +223,6 @@ def run_state(project: Path) -> dict[str, dict]:
         for ac, status, at in c.execute("SELECT ac, status, at FROM acrun"):
             out[ac] = {"status": status, "at": at, "stale": False}
         for ac, node, h in c.execute("SELECT ac, node, hash FROM acbasis"):
-            if ac in out and hash_now(node, syms, files) != h:
+            if ac in out and hash_now(node, syms, files, h) != h:
                 out[ac]["stale"] = True
     return out

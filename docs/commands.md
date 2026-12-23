@@ -127,7 +127,7 @@ Warnings never fail a gate. Errors do.
 | SPEC002, SPEC003 | An ID is named but defined nowhere, or defined twice |
 | SPEC005 | A rule or design decision names no source (a Q, ASM, OPEN or G) |
 | SPEC006 | `proposal.md` lacks its Version and Status header lines |
-| SPEC007, SPEC008, SPEC009, SPEC013 | An assumption is still open; a required section is missing; TBD or a placeholder remains; "Affected areas" lists no path |
+| SPEC007, SPEC008, SPEC009, SPEC013 | A question is still open, or an assumption added after the approval; a required section is missing; TBD or a placeholder remains; "Affected areas" lists no path |
 | SPEC010 | An approved delta row changed: new version, approve again |
 | SPEC011 | The proposal says Approved but no approval is recorded |
 | SPEC012 | The approved proposal, design or task list was edited but no delta row changed: record an amendment (a warning, an error at gate 5) |

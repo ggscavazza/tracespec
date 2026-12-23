@@ -38,6 +38,29 @@ instead of 21, and the text it loads for one is a third shorter.
   hidden from both, because it quotes tests and code.
 - A project-wide `DRIFT` is no longer shown for the files a change in progress has edited itself.
 - `workflows/build-loop.md` and `templates/review_log.md` are gone; the tool does what they described.
+- **The approval confirms the open assumptions it shows.** Before, each had to be set to confirmed in the document first. An open question still
+  blocks the approval.
+
+### Fixed
+
+- **An edit of one method no longer flags the whole class.** A class stands for its own text, without its methods and nested types, which have
+  entries of their own.
+- **C#, Java, TypeScript and others without universal-ctags:** a class was one block. Now each method has an entry of its own, and so has each
+  test in a `describe` block.
+- **Links of 0.2.0 keep their code.** The update alone reports no drift: a link to a class stays valid until the class or one of its members is
+  edited. Then the next archive or reconfirm replaces it by links to every class and method it stood for. `--archive` now also follows
+  code that was moved, and prints the links it drops.
+- A test class or `describe` block with the number of a criterion in its name covers the tests inside it, except those with a number of their own.
+- **Node on Windows:** the test commands for vitest and jest could not start there, because `npx` is a `.cmd` file; the same goes for `mvn` and
+  `gradlew.bat`.
+- **Node in the quick lane:** its copy of the project had no `node_modules`, so no test could run in it.
+- **Go:** `TestAC31_RejectsEmptyCart` was not recognised as a test for AC-31, so no criterion could pass. `testAC31...` works now too.
+- **.NET:** the reports are read from the folder of each test project, where the logger writes them, and `bin` and `obj` next to a `.csproj` do not
+  count as code.
+- A criterion number that stood in a test file before the change, as sample data or in a comment, no longer counts as its test when the work for the
+  test writer is worked out.
+- Tests and code in one folder (`tools/a.py` next to `tools/test_a.py`): `--doctor` said that the agents were not kept apart although they were, and
+  a build agent could not name its own files in a shell command. In a project with a `tools` folder it could not run the tests either.
 
 ## [0.2.0] - 2026-12-23
 

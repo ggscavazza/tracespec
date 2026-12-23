@@ -250,9 +250,10 @@ def affected(base: dict, node: str) -> tuple[list[str], list[str]]:
     return rules, crit
 
 
-def basis_nodes(project: Path) -> dict[str, list[str]]:
-    """criterion -> the test and code nodes its result depends on (for marking a run stale when one of them changes)."""
-    out: dict[str, list[str]] = {}
+def basis_nodes(project: Path) -> dict[str, dict[str, str]]:
+    """criterion -> the test and code nodes its result depends on, with their recorded hashes (for marking a run stale when one of them
+    changes)."""
+    out: dict[str, dict[str, str]] = {}
     root = specs_dir(project)
     names = sorted(d.name for d in root.iterdir() if d.is_dir()) if root.is_dir() else []
     for cap in names:
@@ -278,7 +279,7 @@ def basis_nodes(project: Path) -> dict[str, list[str]]:
                     if base["nodes"].get(c, ("",))[0] in LEAF or base["nodes"].get(c, ("",))[0] == "task":
                         nodes.add(c)
                         stack.append(c)
-            out[ac] = sorted(n for n in nodes if base["nodes"][n][0] in LEAF)
+            out[ac] = {n: base["nodes"][n][2] for n in sorted(nodes) if base["nodes"][n][0] in LEAF}
     return out
 
 
@@ -292,9 +293,7 @@ def audit(project: Path, layout: dict, cases: list[dict] | None) -> list[dict]:
     """Compare the living specs, their tests and code with the baseline. cases: a fresh test run, or None to skip it."""
     current.sync(project, layout)
     syms, files = current.current_symbols(project), current.current_files(project)
-    by_hash: dict[str, str] = {}
-    for sid, s in syms.items():
-        by_hash.setdefault(s["hash"], sid)
+    by_hash = current.by_hash(syms)
     out: list[dict] = []
     root = specs_dir(project)
     names = sorted(d.name for d in root.iterdir() if d.is_dir()) if root.is_dir() else []
@@ -327,17 +326,14 @@ def audit(project: Path, layout: dict, cases: list[dict] | None) -> list[dict]:
         for i, (kind, _t, h) in sorted(base["nodes"].items()):
             if kind not in LEAF:
                 continue
-            now = current.hash_now(i, syms, files)
+            now = current.hash_now(i, syms, files, h)
             if now == h:
                 continue
             code = "DRIFT-TEST" if kind == "test" else "DRIFT-CODE"
             rules, crit = affected(base, i)
-            if now is None:
-                moved = by_hash.get(h or "")
-                what = (f"is gone (the same text is now at {moved}: renamed or moved)" if moved and moved != i
-                        else "was deleted or renamed")
-            else:
-                what = "changed since the last archive"
+            moved = by_hash.get(h or "") if i not in syms and i not in files else None
+            what = (f"is gone (the same text is now at {moved[0]}: renamed or moved)" if moved else
+                    "was deleted or renamed" if now is None else "changed since the last archive")
             out.append(_finding(cap, code, "error", f"{i} {what}; it serves {', '.join(rules) or 'no rule'}"
                                 f" and criteria {', '.join(crit) or 'none'}: if the behaviour changed, propose a change; "
                                 "if it did not, `--reconfirm`"))
@@ -372,12 +368,9 @@ def capabilities_for(project: Path, names: list[str]) -> tuple[list[str], list[s
 def reconfirm(project: Path, layout: dict, cap_names: list[str], note: str, cases: list[dict], adopt=()) -> tuple[bool, list[str]]:
     """Re-verify capabilities whose code or tests changed but whose behaviour did not.
     Allowed only if the spec is untouched and every criterion has a passing test now. A symbol that was renamed or moved is
-    followed (same text, new place); one that is gone is unlinked and reported. adopt: (new symbol, task) pairs to link."""
+    followed (same text, new place); one that is gone is unlinked and reported (links.carry). adopt: (new symbol, task) pairs to link."""
     current.sync(project, layout)
     syms, files = current.current_symbols(project), current.current_files(project)
-    by_hash: dict[str, str] = {}
-    for sid, s in syms.items():
-        by_hash.setdefault(s["hash"], sid)
     passing = passing_ids(layout, cases)
     plan = []
     for cap in cap_names:
@@ -398,34 +391,14 @@ def reconfirm(project: Path, layout: dict, cap_names: list[str], note: str, case
         plan.append((cap, text, state, base))
     msgs = []
     for cap, text, state, base in plan:
-        nodes = {i: v for i, v in base["nodes"].items() if v[0] not in ("test",)}
-        edges = {e for e in base["edges"] if e[2] != "verifies"}
-        refreshed, followed, dropped = 0, [], []
-        for i, (kind, t, h) in list(nodes.items()):
-            if kind not in LEAF:
-                continue
-            now = current.hash_now(i, syms, files)
-            if now is None:
-                new = by_hash.get(h or "")
-                if new and new != i and "::" in i:
-                    nodes[new] = (kind, t, h)
-                    edges = {(new if s == i else s, new if d == i else d, k) for s, d, k in edges}
-                    followed.append(f"{i} -> {new}")
-                del nodes[i]
-                if not new:
-                    dropped.append(i)
-                continue
-            if now != h:
-                nodes[i] = (kind, t, now)
-                refreshed += 1
-        for sid, task in adopt:
-            if task in nodes and sid in syms and sid not in nodes:
-                nodes[sid] = ("symbol", syms[sid]["kind"], syms[sid]["hash"])
-            if task in nodes and sid in syms:
-                edges.add((sid, task, "built_by"))
         tn, te = links.test_links(project, layout, set(state["criteria"]), syms, files)
-        nodes.update(tn)
-        edges |= te
+        new = {sid: links.link("symbol", sid, syms, files) for sid, task in adopt if task in base["nodes"] and sid in syms} | tn
+        nodes, edges, became = links.carry(base["nodes"], {e for e in base["edges"] if e[2] != "verifies"}, new, syms, files)
+        became = {i: to for i, to in became.items() if base["nodes"][i][0] != "test"}      # the tests are looked up anew every time
+        refreshed = sum(1 for i, to in became.items() if to == [i])
+        followed = [f"{i} -> {', '.join(to)}" for i, to in became.items() if to and to != [i]]
+        dropped = [i for i, to in became.items() if not to]
+        edges |= te | {(sid, task, "built_by") for sid, task in adopt}
         edges = {e for e in edges if e[0] in nodes and e[1] in nodes}
         linked = {x for e in edges for x in e[:2]}
         nodes = {i: v for i, v in nodes.items() if v[0] not in LEAF or i in linked}

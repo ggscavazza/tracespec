@@ -9,6 +9,7 @@ namespaced by the change (add-discount/Q-1, add-discount/T-2); code and tests ar
 """
 from __future__ import annotations
 
+import json
 import re
 from collections import defaultdict
 from pathlib import Path
@@ -87,8 +88,8 @@ def source_edges(rows: dict[str, list[str]], nodes: dict, source_col: int) -> se
 
 # ---- tests -------------------------------------------------------------------------------------------------
 
-def test_files_for(project: Path, layout: dict, ac_ids: set[str]) -> dict[str, list[str]]:
-    """AC id -> test files whose text names it (AC3, AC_3 and AC-3 all count). The fallback when no test symbol is named so."""
+def test_files_for(project: Path, layout: dict, ac_ids: set[str] | None = None) -> dict[str, list[str]]:
+    """AC id -> test files whose text names it (AC3, AC_3 and AC-3 all count). The fallback when no test symbol is named so. None: any id."""
     found: dict[str, list[str]] = {}
     for rel in walk_files(project):
         if classify(rel, layout) != "test":
@@ -98,22 +99,29 @@ def test_files_for(project: Path, layout: dict, ac_ids: set[str]) -> dict[str, l
         except OSError:
             continue
         for i in test_ids(text):
-            if i in ac_ids:
+            if ac_ids is None or i in ac_ids:
                 found.setdefault(i, []).append(rel)
     return {k: sorted(v) for k, v in found.items()}
 
 
 def test_links(project: Path, layout: dict, ac_ids: set[str], syms: dict, files: dict) -> tuple[dict, set]:
-    """Test symbols whose name carries an AC number; a test file that names it is the fallback."""
+    """Test symbols whose name carries an AC number, and what lies inside a class or a describe block with such a name, unless its own name
+    carries another one. A test file that names the number is the fallback."""
     nodes: dict[str, tuple] = {}
     edges: set[tuple] = set()
     named: set[str] = set()
-    for sid, s in sorted(syms.items()):
+    around: list[tuple[str, int, list[str]]] = []        # what the present symbol lies in: (path, end, numbers)
+    for sid, s in sorted(syms.items(), key=lambda x: (x[1]["path"], x[1]["start"], -x[1]["end"])):
         if classify(s["path"], layout) != "test" or s["kind"] in ("module", "file"):
             continue
-        for ac in test_ids(s["name"]):
+        while around and (around[-1][0] != s["path"] or around[-1][1] < s["end"]):
+            around.pop()
+        own = test_ids(s["name"] if s["name"].startswith("@") else s["name"].rsplit(".", 1)[-1])
+        outer = around[-1][2] if around else test_ids(s["name"])
+        around.append((s["path"], s["end"], [*outer, *own]))
+        for ac in own or outer:
             if ac in ac_ids:
-                nodes[sid] = ("test", s["name"], s["hash"])
+                nodes[sid] = link("test", sid, syms, files)
                 edges.add((sid, ac, "verifies"))
                 named.add(ac)
     fallback = test_files_for(project, layout, ac_ids - named)
@@ -125,6 +133,14 @@ def test_links(project: Path, layout: dict, ac_ids: set[str], syms: dict, files:
 
 
 # ---- one change --------------------------------------------------------------------------------------------
+
+def started_with_old(ch: dict) -> bool:
+    """Whether 0.2.0 started the change: its baseline.json has no `mentions`. A block that its task lines name stands for all its lines."""
+    try:
+        return "mentions" not in json.loads((ch["dir"] / "baseline.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+
 
 def change_graph(project: Path, layout: dict, name: str, ch: dict, caps_after: dict, syms: dict, files: dict):
     """(nodes, edges, cap_of) for a change: its origins, the merged rules and criteria, design, tasks, code and tests."""
@@ -154,6 +170,7 @@ def change_graph(project: Path, layout: dict, name: str, ch: dict, caps_after: d
         for r in ch["rows"]:
             if r["op"] in ("ADDED", "MODIFIED") and r["id"] in rule_rows:
                 edges.add((r["id"], f"{name}/{CHANGE}", "source"))
+    since_old = started_with_old(ch)
     for tid, t in tracing.parse_tasks(ch["tasks_text"]).items():
         tn = f"{name}/{tid}"
         nodes[tn] = ("task", re.sub(r"\s*\((?:serves|needs).*$", "", t["text"])[:200], None)
@@ -162,9 +179,11 @@ def change_graph(project: Path, layout: dict, name: str, ch: dict, caps_after: d
             if target in nodes:
                 edges.add((tn, target, "serves"))
         for sym in t["symbols"]:
-            if sym in syms:
-                nodes[sym] = ("test" if classify(syms[sym]["path"], layout) == "test" else "symbol", syms[sym]["kind"], syms[sym]["hash"])
-                edges.add((sym, tn, "built_by"))
+            block = syms.old.get(sym) if since_old and "::@" in sym else None        # only a file split by indentation has such names
+            for i in block and block["now"] or [sym]:
+                if i in syms or since_old:           # one that is gone has no hash: it shows as missing, and the archive drops and prints it
+                    nodes[i] = link("test" if classify(i.split("::")[0], layout) == "test" else "symbol", i, syms, files)
+                    edges.add((i, tn, "built_by"))
         if not t["symbols"]:
             for f in t["files"]:
                 h = files.get(f) or file_hash(project / f)
@@ -179,6 +198,43 @@ def change_graph(project: Path, layout: dict, name: str, ch: dict, caps_after: d
 
 
 # ---- a capability's baseline -------------------------------------------------------------------------------
+
+OWN = ", own text"      # in the text of a link to a type that was recorded without its members; 0.2.0 recorded it with them
+
+
+def link(kind: str, i: str, syms: dict, files: dict) -> tuple:
+    """The node for a link to a symbol or a file as it is now."""
+    s = syms.get(i)
+    if s is None:
+        return kind, "", files.get(i)
+    return kind, s["name"] if kind == "test" else s["kind"] + (OWN if "whole" in s else ""), s["hash"]
+
+
+def carry(nodes: dict, edges: set, new: dict, syms: current.Symbols, files: dict) -> tuple[dict, set, dict[str, list[str]]]:
+    """Bring recorded links up to date and add new nodes. A link that still fits stays exactly as it is recorded. Another one is recorded
+    anew, or follows its text to where that is now; one of 0.2.0, which stood for more than one entry of today, becomes a link to each of
+    them. Also returns what became of the links that changed: id -> ids, none when nothing is left in its place."""
+    texts, became = current.by_hash(syms), {}
+    for i, (kind, text, h) in nodes.items():
+        if kind not in LEAF_KINDS or current.hash_now(i, syms, files, h) == h:
+            continue
+        place = syms.old[i]["now"] if i in syms.old and OWN not in text else []
+        if "::" not in i:
+            became[i] = [i] if i in files else []
+        else:
+            became[i] = place or [i] if i in syms else texts.get(h) or place
+    queue = [*new, *(n for ids in became.values() for n in ids)]
+    while queue:                                         # an id that is linked anew may be the one of a link of 0.2.0: that one makes room
+        i = queue.pop()
+        if i in nodes and i not in became and i in syms and i in syms.old and nodes[i][2] == syms.old[i]["hash"] != syms[i].get("whole"):
+            became[i] = syms.old[i]["now"]
+            queue += became[i]
+    out = {i: v for i, v in nodes.items() if i not in became}
+    for i, v in [*((n, link(nodes[i][0], n, syms, files)) for i, ids in became.items() for n in ids), *new.items()]:
+        if i not in out or i not in syms or out[i][2] != syms[i].get("whole"):       # one with all its members stays: it covers more
+            out[i] = v
+    return out, {(n, d, k) for s, d, k in edges for n in became.get(s, [s])}, became
+
 
 def _neighbours(n: str, kind: str, parents: dict, children: dict) -> set[str]:
     if kind in NODE_KINDS_ROW:
@@ -213,9 +269,9 @@ def closure(nodes: dict, edges: set, cap_of: dict, cap: str) -> tuple[dict, set]
 
 
 def assemble_baseline(project: Path, layout: dict, cap: str, state: dict, change_nodes: dict, change_edges: set, old: dict | None,
-                      touched: set[str], removed: set[str], syms: dict, files: dict) -> tuple[dict, set]:
-    """The new baseline of a capability: the previous one carried over, this change merged in, hashes refreshed from what
-    is true now, and nodes whose symbol or file no longer exists dropped (archive re-baselines the capability)."""
+                      touched: set[str], removed: set[str], syms: dict, files: dict) -> tuple[dict, set, list[str]]:
+    """The new baseline of a capability: the previous one carried over and brought up to date, and this change merged in. Also returns
+    the links to code that were dropped because nothing is left of what they stood for."""
     nodes: dict[str, tuple] = {}
     edges: set[tuple] = set()
     if old:
@@ -227,7 +283,9 @@ def assemble_baseline(project: Path, layout: dict, cap: str, state: dict, change
                 edges.add((s, d, k))
             elif k == "serves" and d not in touched and d not in removed:
                 edges.add((s, d, k))
-    nodes.update(change_nodes)
+    before = edges
+    new = {i: v for i, v in change_nodes.items() if v[0] not in LEAF_KINDS or i in syms or i in files}
+    nodes, edges, became = carry(nodes, edges, new, syms, files)
     edges |= change_edges
     rule_rows = {i: state["rules"][i] for i in state["rules"]}
     edges |= source_edges(rule_rows, nodes, 2)
@@ -235,14 +293,6 @@ def assemble_baseline(project: Path, layout: dict, cap: str, state: dict, change
     for table in ("rules", "criteria", "nongoals"):
         for i, cells in state[table].items():
             nodes[i] = (row_kind(i), cells[2] if table == "criteria" else cells[1], living.row_hash(cells))
-    # refresh code, test and file hashes from now; drop what is gone
-    for i, (kind, text, _h) in list(nodes.items()):
-        if kind in LEAF_KINDS:
-            h = current.hash_now(i, syms, files)
-            if h is None:
-                del nodes[i]
-            else:
-                nodes[i] = (kind, text, h)
     edges = {e for e in edges if e[0] in nodes and e[1] in nodes}
     served = {s for s, d, k in edges if k == "serves"}
     for i, v in list(nodes.items()):
@@ -253,4 +303,5 @@ def assemble_baseline(project: Path, layout: dict, cap: str, state: dict, change
     for i, v in list(nodes.items()):
         if v[0] in LEAF_KINDS and i not in linked:
             del nodes[i]
-    return nodes, edges
+    gone = {s for s, d, k in before if k == "built_by" and d in nodes and became.get(s) == []}
+    return nodes, edges, sorted(gone | {i for i, v in change_nodes.items() if v[0] in LEAF_KINDS and v[2] is None})

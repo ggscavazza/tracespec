@@ -5,3 +5,5 @@ __pycache__/
 .idea/
 .vscode/
 bench/results/
+.tracespec-junit.xml
+.tracespec-check.json

@@ -90,9 +90,10 @@ import summary  # noqa: E402
 import tracing  # noqa: E402
 from common import (ID_RE, STATE, DocumentError, StateError, active_change, archive_dir, change_dir, changes_dir,  # noqa: E402
                     classify, find_project, fingerprint_code, fingerprint_text, is_known_failing, layout_of, load_state, matches,
-                    overview_path, read_document, specs_dir, split_cells, table_row, write_atomic)
+                    overview_path, read_document, runnable, specs_dir, split_cells, table_row, write_atomic)
 
 REQUIRED_HEADINGS = ["goal", "existing code facts", "interfaces the tests call", "affected areas"]
+OPEN_ASSUMPTION = re.compile(r"(?mi)^(\|\s*ASM-\d+\s*\|.*\|\s*)open(\s*\|.*)$")      # its status cell
 SOURCE_IDS = re.compile(r"\b(Q|ASM|OPEN|G)-\d+\b")
 
 
@@ -314,8 +315,8 @@ def check_text(ch: dict, known: set[str], gate: int, f: Findings, layout: dict |
         for h in REQUIRED_HEADINGS:
             if not any(h in l for l in lowered):
                 f.add("SPEC008", "error", f"the change has no section '{h}'")
-        for i, rows in defs.items():
-            if i.startswith(("ASM-", "OPEN-")) and any(c.strip().lower() == "open" for c in rows[0][1:]):
+        for i, rows in defs.items():                     # an assumption is confirmed with the approval, which shows it; a question is not
+            if i.startswith("OPEN-" if gate == 2 else ("ASM-", "OPEN-")) and any(c.strip().lower() == "open" for c in rows[0][1:]):
                 f.add("SPEC007", "error", f"{i} is still open: confirm it, answer it or withdraw it", "developer")
         if re.search(r"\bTBD\b|\bTODO\b|<<", text):
             f.add("SPEC009", "error", "the change still has TBD, TODO or <<placeholder>> text")
@@ -575,7 +576,7 @@ def detect(project: Path) -> dict:
                 "junit": "build/test-results/test/*.xml"}
     if any(project.glob("*.sln")) or any(project.glob("**/*.csproj")):
         return {"stack": "dotnet (needs the JunitXml.TestLogger package)", "tests": ["**/*Tests/**", "**/*.Tests/**"],
-                "code": ["**/*.cs"], "testEnv": {}, "junit": junit,
+                "code": ["**/*.cs"], "testEnv": {}, "junit": f"**/{junit}",      # each test project writes its own, in its folder
                 "testCmd": ["dotnet", "test", "--logger", f"junit;LogFilePath={junit}"]}
     return {"stack": "unknown", "tests": [], "code": [], "testCmd": [], "testEnv": {}, "junit": junit}
 
@@ -594,6 +595,9 @@ def cmd_approve(project, layout, problems, kind, args) -> int:
         print(f"NOT APPROVED: {f.errors} error(s) to fix first")
         return 1
     state, name, feat, ch = ctx["state"], ctx["name"], ctx["feat"], ctx["ch"]
+    if kind == "change" and OPEN_ASSUMPTION.search(ch["proposal"]):
+        write_atomic(ch["dir"] / "proposal.md", OPEN_ASSUMPTION.sub(r"\1confirmed\2", ch["proposal"]))
+        ch = load_change(project, name)
     fp, version = fingerprint_text(ch["text"]), doc_version(ch["proposal"])
     log = ch["dir"] / "review_log.md"
     if kind == "change":
@@ -697,7 +701,8 @@ def record_baseline(project: Path, layout: dict, state: dict, change: str | None
         feat.pop(old, None)
     d = baseline_file(project, name)
     d.parent.mkdir(parents=True, exist_ok=True)
-    d.write_text(json.dumps({"tests": sorted({c["full"] for c in cases}), "names": "full", "dirty": dirty}), encoding="utf-8")
+    mentions = sorted(links.test_files_for(project, layout).keys() - {i for c in cases for i in c["ids"]})
+    d.write_text(json.dumps({"tests": sorted({c["full"] for c in cases}), "names": "full", "dirty": dirty, "mentions": mentions}), encoding="utf-8")
     save_state(project, state)
     bad = [c for c in cases if c["status"] in ("fail", "error")]
     print(f"baseline recorded: {len(cases)} tests, {len(bad)} failing, {len(dirty)} uncommitted file(s)")
@@ -872,8 +877,8 @@ def cmd_checks(project, layout, args) -> int:
     for c in checks:
         cmd = c["cmd"]
         try:
-            p = subprocess.run(cmd, cwd=project, shell=isinstance(cmd, str), capture_output=True, text=True, encoding="utf-8", errors="replace",
-                               timeout=900)
+            p = subprocess.run(cmd if isinstance(cmd, str) else runnable(cmd, project), cwd=project, shell=isinstance(cmd, str), capture_output=True,
+                               text=True, encoding="utf-8", errors="replace", timeout=900)
             rc, out = p.returncode, (p.stdout + p.stderr).strip()
         except (OSError, subprocess.TimeoutExpired) as e:
             rc, out = 1, str(e)
@@ -947,13 +952,14 @@ def cmd_archive(project, layout, problems, args) -> int:
     rows_by_cap: dict[str, list[str]] = {}
     for r in ch["rows"]:
         rows_by_cap.setdefault(r["cap"], []).append(f"{r['op']}:{r['id']}")
-    written = []
+    written, notes = [], []
     for cap, state_after in caps_after.items():
         text = living.render_living(cap, state_after)
         old = store.read_baseline(project, cap)
         cn, ce = links.closure(change_nodes, change_edges, cap_of, cap)
         removed = {r["id"] for r in ch["rows"] if r["cap"] == cap and r["op"] == "REMOVED"}
-        bn, be = links.assemble_baseline(project, layout, cap, state_after, cn, ce, old, touched.get(cap, set()), removed, syms, files)
+        bn, be, gone = links.assemble_baseline(project, layout, cap, state_after, cn, ce, old, touched.get(cap, set()), removed, syms, files)
+        notes += [f"{cap}: UNLINKED (gone): {', '.join(gone)}"] if gone else []
         d = specs_dir(project) / cap
         d.mkdir(parents=True, exist_ok=True)
         with open(d / "spec.md", "w", encoding="utf-8", newline="\n") as fh:
@@ -965,10 +971,9 @@ def cmd_archive(project, layout, problems, args) -> int:
                                             "rows": sorted(rows_by_cap.get(cap, [])), "specHash": ledger.spec_hash(text),
                                             "traceHash": trace_hash})
         written.append(cap)
-    notes = []
     for cap in sorted(set(caps) - set(caps_after)):      # other capabilities: refresh their baseline if their tests pass
         base = store.read_baseline(project, cap)
-        if base and any(current.hash_now(i, syms, files) != h for i, (k, _t, h) in base["nodes"].items() if k in ledger.LEAF):
+        if base and any(current.hash_now(i, syms, files, h) != h for i, (k, _t, h) in base["nodes"].items() if k in ledger.LEAF):
             ok, msgs = ledger.reconfirm(project, layout, [cap], f"automatic: archive of {name}", cases)
             notes += msgs if ok else [f"{cap}: left as drifted: {msgs[0]}"]
     current.record_run(project, cases, ledger.basis_nodes(project), layout["knownFailing"])
@@ -1357,7 +1362,7 @@ def cmd_init(folder: Path) -> int:
     layout = {k: found[k] for k in ("tests", "code", "testCmd", "testEnv", "junit")}
     state = {"process": "tracespec", "processVersion": "2.0", "activeChange": None, "changes": {}, "layout": layout}
     write_atomic(folder / STATE, json.dumps(state, indent=2))
-    print(f"created {STATE} for a {found['stack']} project")
+    print(f"created {STATE}: {found['stack']}" + ("" if found["stack"] == "unknown" else " project"))
     print(f"  tests:    {', '.join(layout['tests']) or '(none found)'}")
     print(f"  code:     {', '.join(layout['code']) or '(none found)'}")
     print(f"  test cmd: {' '.join(layout['testCmd']) or '(none found)'}")

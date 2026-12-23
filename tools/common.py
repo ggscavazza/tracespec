@@ -10,6 +10,7 @@ import hashlib
 import json
 import os
 import re
+import shutil
 from pathlib import Path
 
 STATE = ".tracespec.json"
@@ -33,8 +34,8 @@ DEFAULT_LAYOUT = {
 
 ID_PREFIXES = "NFR|FR|AC|NG|ASM|OPEN|G|D|R|Q|T"
 ID_RE = re.compile(rf"(?<![A-Za-z0-9])({ID_PREFIXES})-(\d+)(?![A-Za-z0-9])")
-# in test names and files an ID may be written AC-3, AC_3 or AC3
-TEST_ID_RE = re.compile(r"(?<![A-Za-z])(AC|FR|NFR)[-_]?(\d+)(?!\d)")
+# in test names and files an ID may be written AC-3, AC_3 or AC3; Go and older Java put it right after the word: TestAC3, testAC3
+TEST_ID_RE = re.compile(r"(?:(?<![A-Za-z])|(?<=[Tt]est))(AC|FR|NFR)[-_]?(\d+)(?!\d)")
 
 
 def test_ids(text: str) -> list[str]:
@@ -89,6 +90,16 @@ def criterion_result(cases: list[dict], known=()) -> str:
 def _is_dir_name(pat: str) -> bool:
     last = pat.rstrip("/").split("/")[-1]
     return not any(c in pat for c in "*?[") and "." not in last
+
+
+def runnable(cmd: list[str], folder: Path) -> list[str]:
+    """The command as this system can start it. On Windows `npx` and `mvn` are .cmd files and `gradlew.bat` lies in the project, and a
+    program is not found there without its full path. A program with an .exe is left alone: the system finds it itself."""
+    if os.name != "nt" or not cmd:
+        return list(cmd)
+    here = folder / cmd[0]
+    found = str(here) if here.is_file() else shutil.which(cmd[0])
+    return [found if found and found.lower().endswith((".cmd", ".bat")) else cmd[0], *cmd[1:]]
 
 
 def norm_glob(pat: str) -> str:
@@ -247,7 +258,8 @@ def walk_files(project: Path, below: str = ""):
     """Relative posix paths of the project's files (or of those in one of its folders), without build and tool folders."""
     for root, dirs, files in os.walk(project / below if below not in ("", ".") else project):
         top = Path(root) == project
-        dirs[:] = [d for d in dirs if d not in SKIP_DIRS and not (top and d in ROOT_SKIP_DIRS)]
+        built = top or any(f.endswith("proj") for f in files)       # .NET builds into bin and obj next to each .csproj
+        dirs[:] = [d for d in dirs if d not in SKIP_DIRS and not (top and d in ROOT_SKIP_DIRS) and not (built and d in ("bin", "obj"))]
         for f in files:
             yield (Path(root) / f).relative_to(project).as_posix()
 

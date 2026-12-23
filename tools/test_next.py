@@ -75,7 +75,7 @@ class NextTests(unittest.TestCase):
         self.expect("clarify the request")
         d = env.root / ".tracespec/changes/add-discount"
         (d / "specs/checkout").mkdir(parents=True)
-        (d / "proposal.md").write_text(test_flow.PROPOSAL.format(name="add-discount").replace("confirmed", "open"))
+        (d / "proposal.md").write_text(test_flow.PROPOSAL.format(name="add-discount").replace("ASM-1", "OPEN-1").replace("confirmed", "open"))
         (d / "design.md").write_text(test_flow.DESIGN)
         (d / "tasks.md").write_text(TASKS)
         (d / "specs/checkout/spec.md").write_text(test_flow.DELTA_2.replace("135", "120"))

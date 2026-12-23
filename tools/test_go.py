@@ -62,6 +62,13 @@ class GoCase(unittest.TestCase):
 
 
 class GoTests(GoCase):
+    def test_a_number_that_only_stood_in_a_test_file_before_the_change_is_not_a_test(self):
+        self.env.write("tests/test_samples.py", "SAMPLE = 'def test_AC3_x(): pass'\n\n\ndef test_other():\n    assert SAMPLE\n")
+        self.start()
+        self.assertIn("write new tests for AC-3", self.approve())
+        self.env.write("tests/test_cart.py", TESTS)
+        self.assertNotIn("write new tests for", self.go())
+
     def test_a_whole_change_in_seven_commands(self):
         env = self.env
         env.git_init()

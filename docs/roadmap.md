@@ -1,36 +1,34 @@
 # Roadmap
 
-These are ideas and known gaps, not promises. Open an issue to discuss one, or to argue for something that is not here.
+What we work on, what waits for someone to need it, and what we decided against. No dates and no promises: open an issue to argue for
+something, above all if you need it.
 
-## Known gaps
+## Now
 
-- **No call graph.** A change in a function does not flag the functions that call it. A design exists: store each linked symbol's
-  callees to a small depth (Python through `ast`, other languages by matching identifiers), report a changed dependency as a separate,
-  lower-severity finding, and resolve it with `--reconfirm` when the tests pass. Open questions: the default depth, how noisy name
-  matching is outside Python, and whether a changed dependency should be a warning or an error.
-- **Criteria are prose, not executable.** The link from criterion to test is a naming convention plus a run, so a weak test with the
-  right name passes the gates. `--strength` finds many of them, in Python only. An optional executable format (for example Gherkin-style steps) could close that, at the cost of
-  tying the tool to a test framework.
-- **Languages other than Python are second-class.** `--strength` does not cover them, symbols rely on universal-ctags or approximate regions, and only the Python stack
-  preset has been exercised in tests.
-- **The benefit is not measured yet.** `bench/` compares Claude Code with and without TraceSpec on small tasks with hidden tests. No
-  results are published yet.
-- **File-level fallback.** A language with no symbols resolver falls back to indentation regions, which can mis-split unusual layouts.
-  A tree-sitter based resolver, as an optional extra, would help.
-- **Claude Code only.** The agents and the hook use Claude Code features.
+1. **Measure the benefit, and lower the cost.** [`bench/`](../bench/README.md) compares Claude Code with and without TraceSpec on small tasks
+   with hidden tests. There is no result yet, only two trial runs of two tasks each: both ways solved nearly all of them, and a TraceSpec session
+   cost four to seven times as much. The bookkeeping has moved from the agent to the tool since then. The next run has to show what that
+   saves, and on which kind of change the rest is worth paying.
+2. **Languages other than Python.** The test commands for vitest, jest, .NET, Maven and Go have been run on small real projects, by hand; Gradle has
+   not, and CI runs only Python. `--strength` breaks Python code only.
+3. **TraceSpec on TraceSpec.** This repository's own changes go through the process. It is the only test of what a benchmark of single tasks
+   cannot show: whether living specs and drift checks still help after the tenth change.
+4. **The callers of changed code, for the reviewer.** It is asked to look for harm to existing callers and has to find them itself.
 
-## Ideas
+## When someone needs it
 
-- A ready-made GitHub Action to run `--audit` in CI, instead of cloning the repository in a step.
-- Watching lockfiles: list `requirements.txt` or `package-lock.json` so a dependency change flags every capability once.
-- A `depends:` note on a task line for dependencies the analysis cannot see (for example injected at runtime).
-- More export formats for the matrix, for audit and compliance reviews.
-- Dogfooding: managing this repository's own changes with TraceSpec.
-- Support for other agent hosts, if the workflow documents can be made host-neutral.
+- **A GitHub Action** for `--audit`. The [steps for your pipeline](team-workflow.md#ci) work today; an action would make them one line.
+- **Other agent hosts.** The agents and the guard use Claude Code features. The tools themselves do not.
+- **More export formats** for the matrix. There is Markdown (`--export`), JSON and Mermaid (`--trace`).
 
-## Deliberately not planned
+## Decided against
 
 - **Telemetry or network access** in the tools.
-- **Dependencies.** The tools stay standard-library only.
+- **Dependencies.** The tools stay standard-library only, so no parser library such as tree-sitter either.
 - **Letting a model decide coverage.** Checks derive their verdicts from files, git and a real test run.
 - **Committing, pushing or deploying for you.**
+- **Warnings that follow the call graph.** `--audit` runs the whole test suite, so a caller that breaks fails a test. A warning for each caller of
+  each changed function would mostly be noise.
+- **Executable criteria** such as Gherkin steps. They tie the process to a test framework. Tests that have to fail first, `--strength` and the
+  independent review look for weak tests instead.
+- **Watching lockfiles.** Every update of a dependency would flag every rule. Run the tests instead: `--audit` does.

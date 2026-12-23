@@ -111,23 +111,32 @@ def agent_checks(agents_dir: Path, project: Path | None, layout: dict | None) ->
     return out
 
 
+def hidden_example(layout: dict, kind: str) -> str | None:
+    """A path that the layout counts as a test (or as code), made up from its first pattern that allows one."""
+    for pattern in layout["tests" if kind == "test" else "code"]:
+        path = common.norm_glob(pattern).replace("**/", "").replace("**", "probe.txt").replace("*", "probe").replace("?", "x")
+        if common.classify(path, layout) == kind:
+            return path
+    return None
+
+
 def smoke_test(python: str, guard: Path, role: str, project: Path | None, layout: dict | None) -> Check | None:
     """Ask the real hook to read a file that must be hidden from this role. None when the project gives nothing to test with."""
     if project is None or layout is None:
         return None
     if role == "reviewer":
-        prefix, tool = ".", "Write"                          # it may read everything and write nothing
+        path, tool = "probe.txt", "Write"                    # it may read everything and write nothing
     else:
-        prefix, tool = next((p for p in (common.literal_prefix(g) for g in layout["tests" if role == "coder" else "code"]) if p), None), "Read"
-    if prefix is None:
+        path, tool = hidden_example(layout, "test" if role == "coder" else "code"), "Read"
+    if path is None:
         return None
-    event = {"cwd": str(project), "tool_name": tool, "tool_input": {"file_path": str(project / prefix / "probe.txt")}}
+    event = {"cwd": str(project), "tool_name": tool, "tool_input": {"file_path": str(project / path)}}
     try:
         p = subprocess.run([python, str(guard), role], input=json.dumps(event), capture_output=True, text=True, timeout=20)
     except (OSError, subprocess.TimeoutExpired) as e:
         return ("FAIL", f"the {role} guard hook could not run: {e}")
     if '"deny"' not in p.stdout:
-        return ("FAIL", f"the {role} guard hook let a {tool.lower()} in {prefix}/ through (exit {p.returncode}): the isolation does not work. "
+        return ("FAIL", f"the {role} guard hook let a {tool.lower()} of {path} through (exit {p.returncode}): the isolation does not work. "
                         f"{p.stderr.strip()[-200:]}")
     return None
 

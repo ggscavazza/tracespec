@@ -20,7 +20,7 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from common import find_project, layout_of, test_ids  # noqa: E402
+from common import find_project, layout_of, runnable, test_ids  # noqa: E402
 
 TIMEOUT = 900
 
@@ -74,7 +74,7 @@ def run_tests(project: Path, layout: dict, verbose: bool = False) -> tuple[list[
             pass
     env = dict(os.environ, **{k: str(v) for k, v in layout["testEnv"].items()})
     try:
-        ran = subprocess.run(cmd, cwd=project, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True,
+        ran = subprocess.run(runnable(cmd, project), cwd=project, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True,
                              errors="replace", timeout=TIMEOUT)
     except FileNotFoundError:
         return [], f"the test command '{cmd[0]}' was not found"

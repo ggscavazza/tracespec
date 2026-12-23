@@ -54,8 +54,8 @@ Globs use `*` inside a folder and `**` across folders; a plain folder name means
 | Gradle | `./gradlew test` | `build/test-results/test/*.xml` |
 | .NET | `dotnet test --logger "junit;LogFilePath=..."` | needs the JUnit test logger package |
 
-**Only the Python preset has been exercised in tests and dry runs.** The others follow each tool's documented options; if one is
-wrong for you, set `testCmd` and `junit` yourself and please open an issue.
+**CI runs only the Python preset.** Vitest, jest and .NET on Windows and Maven and Go on Linux have been tried by hand on small projects; Gradle has not
+been run. If one is wrong for you, set `testCmd` and `junit` yourself and please open an issue.
 
 A test is tied to its criterion by the criterion number in its name, in whatever style your runner reports names: `test_AC31_...`,
 `it("AC31 rejects an empty cart")`, `func TestAC31_RejectsEmptyCart`, `[Fact] void AC31_...`.
@@ -68,9 +68,18 @@ A code link points at a symbol and a hash of its text. Resolvers, best first:
    function (imports and constants; blank lines are ignored).
 2. **Other languages: universal-ctags**, if `ctags` on your path reports "Universal Ctags". Used when it gives an end line for every
    tag; otherwise the file falls back to regions. The parser is covered by a test; the live call is not exercised in CI.
-3. **Anything else: regions.** Indentation blocks named by their first line. Approximate, but much tighter than a whole file.
+3. **Anything else: regions.** Indentation blocks named by their first line, such as `@export class Cart {`. A type also gets a symbol for each
+   member (`Cart.total`), and a `describe` block one for each test in it, named by its first line. Fields and one-line properties belong to the
+   type. Approximate, and as good as the file's indentation, but much tighter than a whole file.
 
-A comment inside a function is part of that function's text. Calls between functions are not traced (see the [roadmap](roadmap.md)).
+A class, or another type, stands for its own text without its methods and nested types: those are symbols of their own, so editing one method
+flags neither the class nor the other methods. A link that version 0.2.0 recorded to a whole class stays valid until the class or one of its
+members is edited. Then the next archive or reconfirm replaces it by a link to the class and one to each member.
+
+When the name of a test class or a `describe` block holds the number of a criterion, everything inside is a test of that criterion too, except
+what has a number in its own name.
+
+A comment inside a function is part of that function's text. Calls between functions are not traced ([why](roadmap.md#decided-against)).
 If your project keeps test files next to code files (`foo.ts` and `foo.test.ts`), the build agents leave the hidden ones out of a search by
 name (`glob="!*.test.ts"`). A search that would read a hidden file is refused; listing file names is always allowed.
 

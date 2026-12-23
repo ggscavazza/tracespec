@@ -1,0 +1,46 @@
+{
+  "process": "tracespec",
+  "processVersion": "2.0",
+  "activeChange": null,
+  "changes": {
+    "class-links": {
+      "title": "A class stands for its own text, and other languages get one entry per method",
+      "tier": "small",
+      "phase": "archived",
+      "archivedAs": ".tracespec/changes/archive/2026-12-23-class-links",
+      "approvedBy": [
+        "knrl"
+      ],
+      "approvedOn": "2026-12-23"
+    }
+  },
+  "layout": {
+    "tests": [
+      "tools/test_*.py"
+    ],
+    "code": [
+      "tools/*.py",
+      "scripts/*.py",
+      "install.py"
+    ],
+    "testCmd": [
+      "uv",
+      "run",
+      "--no-project",
+      "--with",
+      "pytest",
+      "--with",
+      "pytest-xdist",
+      "pytest",
+      "tools",
+      "-q",
+      "-n",
+      "8",
+      "-p",
+      "no:cacheprovider",
+      "--junitxml=.tracespec-junit.xml"
+    ],
+    "testEnv": {},
+    "junit": ".tracespec-junit.xml"
+  }
+}

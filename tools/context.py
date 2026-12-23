@@ -122,10 +122,12 @@ def for_call(call: dict) -> str:
     text = path.read_text(encoding="utf-8", errors="replace").replace("\r\n", "\n")
     spans = _spans(tool, given, text)
     mode = "read" if tool == "Read" else "edit"
-    inside = [s for s in symbols.resolve(project, rel, text)["symbols"] if any(s["start"] <= e and b <= s["end"] for b, e in spans)]
+    found = symbols.resolve(project, rel, text)
+    entries = [*found["symbols"], *found.get("old", [])]                 # and those of 0.2.0, which its links still name
+    inside = [s for s in entries if any(s["start"] <= e and b <= s["end"] for b, e in spans)]
     if tool in ("Edit", "MultiEdit"):                # the module symbol spans the whole file: it counts only when nothing smaller does
         inside = [s for s in inside if s["kind"] != "module"] or inside
-    hit = [s["id"] for s in inside if s["id"] in linked] + ([rel] if rel in linked and spans else [])
+    hit = list(dict.fromkeys(s["id"] for s in inside if s["id"] in linked)) + ([rel] if rel in linked and spans else [])
     hit = [i for i in hit if rules_of(g, i)]
     who = f"{call.get('session_id')}:{call.get('agent_id') or ''}:{mode}"
     hit = _first_time(project, who, hit)

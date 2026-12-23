@@ -338,10 +338,16 @@ def main() -> None:
                 if Path(word).is_absolute() and (project := find_project(Path(word))) is not None:
                     break
         rules = Rules(role, project, cwd)
+        own = Path(__file__).resolve().with_name("results.py")     # the project may have a tools/ folder too
+        rest = named = cmd.replace(str(own), " ").replace(own.as_posix(), " ")
+        for word in shell_paths(named):                    # code and tests can share a folder: a visible file in it may be named
+            where, rel = locate(cwd, word)
+            if where is not None and (where / rel).is_file() and not rules.hidden_at(rel):
+                rest = rest.replace(word, " ")
         for p in rules.prefixes:
-            if p and segment_pattern(p).search(cmd):
+            if p and segment_pattern(p).search(rest):
                 deny(f"The command names {p}/. {rules.why}")
-        for word in shell_paths(cmd):                      # also catches ../ detours and globs with no folder prefix
+        for word in shell_paths(named):                    # also catches ../ detours and globs with no folder prefix
             for name in expanded(word, cwd):
                 where, rel = locate(cwd, name)
                 if where is not None and rules.hidden_at(rel):

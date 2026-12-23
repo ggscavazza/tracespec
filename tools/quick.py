@@ -49,15 +49,17 @@ def committed(project: Path, rel: str) -> bytes | None:
     return _git(project, "show", f"HEAD:./{rel}")
 
 
-def symbols_of(project: Path, rel: str, data: bytes | None) -> dict[str, str]:
-    """symbol id -> hash of a version of a file, as the live layer would have it."""
+def symbols_of(project: Path, rel: str, data: bytes | None) -> list[dict]:
+    """The symbols of a version of a file, as the live layer would have them, and the entries of 0.2.0 that differ."""
     if data is None or b"\0" in data:
-        return {}
+        return []
     text = data.decode("utf-8", "replace")
     if not rel.endswith(".py") and symbols.ctags_available():     # ctags reads the file from the disk: give it the old one there
         with sandbox.scratch(rel, data) as folder:
-            return {s["id"]: s["hash"] for s in symbols.resolve(folder, rel, text)["symbols"]}
-    return {s["id"]: s["hash"] for s in symbols.resolve(project, rel, text)["symbols"]}
+            res = symbols.resolve(folder, rel, text)
+    else:
+        res = symbols.resolve(project, rel, text)
+    return [*res["symbols"], *res.get("old", [])]
 
 
 def only_added(project: Path, rel: str) -> bool:
@@ -116,12 +118,14 @@ def check(project: Path, layout: dict, cases: list[dict]) -> dict:
         no(f"{len(failing)} test(s) fail: {', '.join(failing[:5])}")
 
     syms, hashes = current.current_symbols(project), current.current_files(project)
-    old: dict[str, str] = {}
+    old = current.Symbols()                      # the symbols of the committed files
+    old_hashes: dict[str, str] = {}              # and the hash of each file
     for f in files:
         data = committed(project, f)
-        old.update(symbols_of(project, f, data))
+        old.add(f, symbols_of(project, f, data))
         if data is not None:
-            old[f] = bytes_hash(data)
+            old_hashes[f] = bytes_hash(data)
+    old_texts = {s["hash"] for s in old.values()}
     index = {ac: cap for cap, st in caps.items() for ac in st["criteria"]}
     touched_caps: set[str] = set()
     served: set[str] = set()                     # the criteria the edited code serves
@@ -130,16 +134,15 @@ def check(project: Path, layout: dict, cases: list[dict]) -> dict:
     linked = {i for base in latest.values() for i in base["nodes"]}
     for cap, base in bases.items():
         for i, (kind, _t, h) in latest[cap]["nodes"].items():
-            now = current.hash_now(i, syms, hashes)
-            if kind in ledger.LEAF and now != h:
+            if kind in ledger.LEAF and current.hash_now(i, syms, hashes, h) != h:
                 touched_caps.add(cap)
-            if kind in ledger.LEAF and kind != "test" and i in syms and i not in base["nodes"] and now not in old.values():
+            if kind in ledger.LEAF and kind != "test" and i in syms and i not in base["nodes"] and syms[i]["hash"] not in old_texts:
                 out["edited"].append(i)              # an earlier quick edit moved it here or split it off
         for i, (kind, _t, h) in sorted(base["nodes"].items()):
-            if kind not in ledger.LEAF or current.hash_now(i, syms, hashes) == h:
+            if kind not in ledger.LEAF or current.hash_now(i, syms, hashes, h) == h:
                 continue
             path = i.split("::")[0]
-            if path not in files or old.get(i) != h:
+            if path not in files or current.hash_now(i, old, old_hashes, h) != h:
                 no(f"{i} had already changed before this edit: settle that first (`--audit`)")
                 continue
             _rules, criteria = ledger.affected(base, i)
@@ -197,7 +200,7 @@ def check(project: Path, layout: dict, cases: list[dict]) -> dict:
             no(f"{c['name']} names no criterion, but the code it is about serves {', '.join(sorted(served, key=living.id_key))}: put the "
                "number of the criterion that was broken in its name. If none of them says it, the spec is silent: propose a change")
     out["kind"] = "undone" if not files else "new tests" if not source else "bug fix" if added else "refactor"
-    moved = {h for i, h in old.items() if i not in syms}
+    moved = {s["hash"] for i, s in old.items() if i not in syms}
     unlinked = [s["id"] for s in fresh if s["id"] not in linked | {a for a, _t in out["adopt"]} and s["hash"] not in moved]
     if unlinked:
         out["notes"].append(f"new code that no rule covers: {', '.join(unlinked[:8])}" + (" ..." if len(unlinked) > 8 else ""))

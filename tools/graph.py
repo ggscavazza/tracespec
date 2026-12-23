@@ -86,21 +86,19 @@ class Now:
         self.syms = current.current_symbols(project)
         self.files = current.current_files(project)
         self.runs = current.run_state(project)
-        self.by_hash: dict[str, str] = {}
-        for sid, s in self.syms.items():
-            self.by_hash.setdefault(s["hash"], sid)
+        self.by_hash = current.by_hash(self.syms)
 
     def state(self, g: Graph, i: str) -> str:
         n = g.nodes[i]
         if n["kind"] in ("symbol", "test", "file"):
-            if n.get("flag"):
+            if n.get("flag") and n["hash"]:          # without a hash: code that a task of 0.2.0 built and that is gone (links.change_graph)
                 return ""
-            now = current.hash_now(i, self.syms, self.files)
-            if now == n["hash"]:
+            now = current.hash_now(i, self.syms, self.files, n["hash"])
+            if now and now == n["hash"]:
                 return "ok"
             if now is None:
                 moved = self.by_hash.get(n["hash"] or "")
-                return f"MISSING (same text now at {moved})" if moved and moved != i else "MISSING"
+                return f"MISSING (same text now at {moved[0]})" if moved else "MISSING"
             return "CHANGED since the last archive"
         if n["kind"] == "criterion":
             r = self.runs.get(i)
@@ -122,7 +120,11 @@ def resolve(g: Graph, now: Now, target: str) -> list[str]:
                 and s["kind"] not in ("module", "file")]
         hits = sorted(hits, key=lambda sid: now.syms[sid]["end"] - now.syms[sid]["start"])[:1] or \
             [sid for sid, s in now.syms.items() if s["path"] == m.group(1) and s["start"] <= int(m.group(2)) <= s["end"]][:1]
-        return [h for h in hits if h in g.nodes] or hits
+        linked, path, line = [h for h in hits if h in g.nodes], m.group(1).replace("\\", "/"), int(m.group(2))
+        # what 0.2.0 linked: a block of a file split by indentation counts for each of its lines, a class when nothing smaller is linked
+        linked += [i for i, o in now.syms.old.items() if i in g.nodes and i not in linked and (not linked or "::@" in i)
+                   and o["path"] == path and o["start"] <= line <= o["end"]]
+        return linked or hits
     if ID_RE.fullmatch(t) and t.split("-")[0] in ("Q", "G", "T", "D", "ASM", "OPEN"):
         return sorted(i for i in g.nodes if i.endswith("/" + t))
     if "::" in t or "/" in t or "." in t:

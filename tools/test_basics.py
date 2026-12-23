@@ -1,11 +1,13 @@
 """Tests of the glob helpers, the guard and the safe test runner.
 Run all tool tests: python -m unittest discover -s . -p "test_*.py"   (from the tools folder)"""
 import json
+import os
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -35,6 +37,21 @@ class GlobTests(unittest.TestCase):
         self.assertEqual(common.literal_prefix("**/*.py"), "")
         self.assertEqual(common.literal_prefix("src/main/**"), "src/main")
 
+    def test_a_visible_file_next_to_hidden_ones_may_be_named(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = make_project(tmp, layout={"tests": ["tools/test_*.py"], "code": ["tools/*.py"]})
+            put(root, "tools/a.py", "tools/test_a.py")
+            for role, command, expected in (
+                    ("coder", "sed -n 1,5p tools/a.py", "allow"), ("tester", "sed -n 1,5p tools/test_a.py", "allow"),
+                    ("coder", "cat tools/test_a.py", "deny"), ("coder", "cat tools/a.py tools/test_a.py", "deny"),
+                    ("coder", "cd tools && cat test_a.py", "deny"), ("coder", "cat tools/{a,test_a}.py", "deny"),
+                    ("coder", "cat tools/a.py/../test_a.py", "deny"), ("coder", "cat tools/*.py", "deny"),
+                    ("tester", "cat tools/a.py", "deny"),
+                    ("coder", f'"{sys.executable}" "{HERE / "results.py"}" "{root}"', "allow"),        # its own tool, in a folder named tools
+                    ("tester", f'"{sys.executable}" "{(HERE / "results.py").as_posix()}" "{root}" AC-1', "allow"),
+                    ("coder", f'"{sys.executable}" "{HERE / "results.py"}" "{root}"; cat tools/test_a.py', "deny")):
+                self.assertEqual(guard(root, role, "Bash", command=command), expected, (role, command))
+
     def test_classify_test_beats_code(self):
         lay = {"tests": ["**/*.test.ts"], "code": ["src/**"], "protected": [".tracespec/**", "docs/features/**", ".tracespec.json"]}
         self.assertEqual(common.classify("src/a.test.ts", lay), "test")
@@ -48,6 +65,8 @@ class GlobTests(unittest.TestCase):
     def test_ids(self):
         self.assertEqual(common.test_ids("test_AC3_and_ac_4 AC_5 FR-2 AC-3"), ["AC-3", "AC-5", "FR-2"])
         self.assertEqual(common.test_ids("test_package_3"), [])
+        self.assertEqual(common.test_ids("TestAC31_RejectsEmptyCart testAC4KeepsOrder"), ["AC-31", "AC-4"])     # Go, JUnit 3
+        self.assertEqual(common.test_ids("HVAC12 MAC1 test_IMAC_3"), [])
 
 
 def guard(root: Path, role: str, tool: str, **tool_input):
@@ -190,6 +209,40 @@ class DetectTests(unittest.TestCase):
             d = check.detect(Path(tmp))
             self.assertEqual(d["stack"], "python")
             self.assertIn("--junitxml=.tracespec-junit.xml", d["testCmd"])
+
+    def test_dotnet_reports_are_read_where_each_test_project_writes_them(self):
+        import check
+        with tempfile.TemporaryDirectory() as tmp:
+            put(Path(tmp), "Shop.sln", "Shop.Tests/Shop.Tests.csproj")
+            layout = check.detect(Path(tmp))
+            (Path(tmp) / "Shop.Tests" / ".tracespec-junit.xml").write_text("<testsuite/>")
+            self.assertEqual([p.name for p in Path(tmp).glob(layout["junit"])], [".tracespec-junit.xml"])
+
+    def test_dotnet_build_output_is_not_code(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            put(root, "Shop/Shop.csproj", "Shop/Cart.cs", "Shop/obj/Shop.AssemblyInfo.cs", "Shop/bin/x.cs", "lib/bin/tool.cs")
+            self.assertEqual(sorted(common.walk_files(root)), ["Shop/Cart.cs", "Shop/Shop.csproj", "lib/bin/tool.cs"])
+
+
+class RunnableTests(unittest.TestCase):
+    """The program of a test command, as Windows can start it."""
+
+    @unittest.skipUnless(os.name == "nt", "only Windows needs the full path")
+    def test_a_cmd_file_starts_from_the_path_and_from_the_project(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root, on_path = Path(tmp) / "project", Path(tmp) / "bin"
+            root.mkdir(), on_path.mkdir()
+            (on_path / "runner1.cmd").write_text("@echo from the path %1\n")
+            (root / "wrapper1.bat").write_text("@echo from the project %1\n")
+            with mock.patch.dict(os.environ, {"PATH": f"{on_path}{os.pathsep}{os.environ['PATH']}"}):
+                for name, said in (("runner1", "from the path x"), ("wrapper1.bat", "from the project x")):
+                    p = subprocess.run(common.runnable([name, "x"], root), cwd=root, capture_output=True, text=True)
+                    self.assertEqual(p.stdout.strip(), said)
+
+    def test_other_programs_are_left_alone(self):
+        for cmd in (["python", "-m", "pytest"], ["no-such-program-xyz"], [], [sys.executable, "x.py"]):
+            self.assertEqual(common.runnable(cmd, Path(".")), cmd)
 
 
 if __name__ == "__main__":

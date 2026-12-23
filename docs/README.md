@@ -26,7 +26,7 @@ If you read nothing else, read these two pages:
 | Fix something that went wrong | [Troubleshooting](troubleshooting.md) |
 | Check a term | [Glossary](glossary.md) |
 | Quick answers (is it tied to Claude Code? what about OpenSpec?) | [FAQ](faq.md) |
-| See what is planned and what is deliberately not | [Roadmap](roadmap.md) |
+| See what is worked on, and what was decided against | [Roadmap](roadmap.md) |
 
 ## Two halves
 
