@@ -8,9 +8,9 @@
 | `/tracespec quick <request>` | A refactor, or a bug fix with a test that fails first. No documents, no approval; the tool accepts or refuses the edit. |
 | `/tracespec explore <topic>` | Read-only thinking partner. Writes nothing unless you ask. |
 | `/tracespec propose <request>` | Discover the project (first time), ask questions, write the change folder, stop for your approval. |
-| `/tracespec apply [change]` | Skeleton, tests that fail first, then code, task by task. Resumable. |
+| `/tracespec apply [change]` | Tests that fail first, then code, task by task. Resumable. |
 | `/tracespec update [change]` | Revise the documents: an amendment, or a new version approved again. |
-| `/tracespec verify [change]` | Test strength, converge code against documents, independent review, write the overview, readiness report. |
+| `/tracespec verify [change]` | Test strength, the project's own checks, independent review, the overview. |
 | `/tracespec archive [change]` | Merge the delta into the living specs, write the baseline and ledger, move to the archive. |
 | `/tracespec audit` | Find drift in specs, code and tests; resolve it on purpose. |
 | `/tracespec trace <target>` | Ask how something relates to the rest of the graph. |
@@ -29,14 +29,15 @@ python check.py <project> [options]
 
 | Command | Purpose |
 |---|---|
-| `--next [--change NAME]` | Where the change stands and the one next step, with the commands for it. It decides from the files, runs no test and changes nothing, so it is safe to run at any time, also by you. The agent runs it after every step. |
+| `--go [--change NAME]` | Do every next step that needs no judgement: baseline, gates, task bookkeeping, checks, test strength, archive. It stops at the first step for an agent, for the coordinator or for you, and prints it with a ready brief or question. It also goes on after another command: `--approve change ... --go`. Exit 1 when a step did not pass. |
+| `--next [--change NAME]` | Where the change stands and the one next step. It decides from the files, runs no test and changes nothing, so it is safe to run at any time, also by you. |
 
 ### Setup and health
 
 | Command | Purpose |
 |---|---|
 | `<folder> --init` | Create `.tracespec.json` from what the folder looks like: stack, test and code paths, test command. Never overwrites, and refuses inside an existing project. |
-| `[<project>] --doctor [--no-run]` | Is this machine and project ready? Checks Python 3.10+, git (optional), the version of Claude Code, the two agents and their guard hook (it asks the real hook to read a hidden file and expects a refusal), that the test command exists and, unless `--no-run`, that it runs once and writes a JUnit report. Prints `ok`, `warn` or `FAIL` per check with the fix; exit 1 when anything fails. |
+| `[<project>] --doctor [--no-run]` | Is this machine and project ready? Checks Python 3.10+, git (optional), the version of Claude Code, the three agents and their guard hook (it asks the real hook to read a hidden file and expects a refusal), that the test command exists and, unless `--no-run`, that it runs once and writes a JUnit report. Prints `ok`, `warn` or `FAIL` per check with the fix; exit 1 when anything fails. |
 
 ### Checks
 
@@ -59,11 +60,17 @@ The tool does the bookkeeping; the build agents cannot write these.
 | `--new NAME [--tier small\|standard] [--title "..."]` | Start a change: its entry in `.tracespec.json`, its folder, and the baseline |
 | `--baseline` | Run the suite and record the existing tests and uncommitted files (`--new` does it too) |
 | `--approve change --by NAME --words "..."` | Record the developer's approval of the proposal, and the commit the scope check starts from. Refuses on any error. |
-| `--approve build --by NAME --words "..."` | Record a build approval (only when asked for) |
+| `--approve build --by NAME --words "..."` | Record a build approval (needed only with [`approveBuild`](customization.md)) |
 | `--amend --note "..."` | Record an edit of an approved proposal, design or task list that changed no delta row |
-| `--task-start T-n` / `--task-done T-n` | Bracket a task. `--task-done` ticks it only when its criteria pass, and records the symbols touched. |
+| `--task-start T-n [--note "..."] [--by NAME]` | Log a coding attempt in `build_loop.md` and note every symbol. A second or third attempt needs `--note`: what it does differently. A fourth needs `--by`: the developer who allowed it. |
+| `--task-done T-n` | Tick the task, only when its criteria pass and no other test broke, and record the symbols it touched. Otherwise the attempt is logged as failed, with the reason. |
+| `--checks` | Run the project's own [`checks`](customization.md) (lint, types, build) in the project folder. |
+| `--review "..." ["..."]`, `--review none` | Record the findings of the independent review, one row each (IR-1, IR-2, ...). The reviewer runs it itself. |
+| `--settle ID... --as fixed\|not-a-problem --note "..."` | Write what became of findings (IR-n) and of breaks that no test noticed (ST-n). `fixed` is refused when neither the code nor the tests changed. |
+| `--settle ID... --as follow-up --by NAME --words "..."` | Put a finding off. That is the developer's decision, so it takes their name and words. |
+| `--skip strength\|review\|checks --by NAME --words "..."` | Go on without a check, because the developer said so. The log and the closing report name it. |
 | `--overview` | Create the skeleton of `docs/features/<change>.md` (it never rewrites an existing one) |
-| `--archive --ir-open N` | Close the change. `N` is the number of review findings still open and must be 0. |
+| `--archive` | Close the change: refuses on any error, an open finding or a missing review, then merges, locks and prints a report. |
 | `--quick --note "..."` | Accept your uncommitted edit without a proposal and refresh the baseline: a refactor (all tests pass), or a bug fix (a new test fails on the last commit and passes now). Needs git. It refuses an edited test of a criterion, a new test that never failed or names no criterion, older drift, and an edit in the middle of a change. In Python it also says when the tests could not have noticed a slip in the code you edited. |
 | `--reconfirm <capability or ID>... --note "..."` | Refresh the baseline when code or tests changed but the behaviour did not, also for edits that are committed. Every criterion must pass. |
 | `--install-hooks` | Git hooks (post-commit, post-merge, post-checkout) that run `--sync` and never block. Also prints two optional [Claude Code hooks](customization.md#hooks). |
@@ -129,6 +136,8 @@ Warnings never fail a gate. Errors do.
 | DELTA005, DELTA011 | An ID clashes with another active change, or is used in two capabilities |
 | DELTA006, DELTA008, DELTA009, DELTA012 | A row is outside a `Capability:` heading; a row has too few or too many columns (write a pipe inside a cell as `\|`); a new capability has no Purpose; the change has no delta rows |
 | DELTA010 | A living row this change modifies or removes changed after approval (another change was archived) |
+| SPEC016 | A rule or criterion uses a word that two readers can take in two ways: "quickly", "properly", "as needed" (warning; English only, and not for text in quotes or backticks) |
+| SPEC017 | A rule names a limit, such as "over 100", and none of its criteria uses exactly that value (warning) |
 | TIER001 | A small change touches more than three rules (warning) |
 | GATE001 | The proposal is not approved yet |
 | TASK000, TASK001, TASK002, TASK003, TASK004 | No task list; a criterion or decision is in no task; a task serves something undefined; a task is not done |
@@ -136,11 +145,11 @@ Warnings never fail a gate. Errors do.
 | TEST002 | A test names a criterion that is undefined or that the change removes |
 | TEST003, TEST004 | Tests cannot run or fail; a criterion has no passing test |
 | TEST005 | A new test names no criterion |
-| TEST006, TEST007 | A new test already passes (warning); a modified criterion's tests still pass (error) |
+| TEST006, TEST007 | A new test already passes, so the reviewer looks at it first (warning); a modified criterion's tests still pass (error) |
 | TEST008 | No baseline of existing tests is recorded (warning) |
 | CHG001, CHG002 | A changed file, uncommitted or committed since the approval, lies outside "Affected areas"; the scope check was skipped because there is no git repository, or it could not see the commits (a warning) |
 | LINK001 | A rule or criterion has no code recorded on its tasks (warning) |
-| STRENGTH001 | `--strength` changed the code and no linked test noticed: a missing test, a case the spec does not mention, or a change nobody could see (warning) |
+| STRENGTH001 | `--strength` changed the code and no linked test noticed: a missing test, a case the spec does not mention, or a change nobody could see (warning). In a change it becomes a finding ST-n that has to be settled before the archive |
 | STRENGTH002 | Nobody ran `--strength` for the code and tests as they are now (warning) |
 | REF001, REF002 | An external reference is missing or does not match `refPattern` (only when configured) |
 | OVERVIEW001 ... OVERVIEW007 | The developer overview is missing, lacks a section (purpose, design, key components), is a placeholder or empty, names a component that does not exist, or is too long (a warning above 60 lines) |

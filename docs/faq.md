@@ -1,7 +1,7 @@
 # FAQ
 
 **Is TraceSpec only for Claude Code?**
-Today, yes. The skill, the two agents and the hook that keeps them apart use Claude Code features. `check.py` and the other tools are
+Today, yes. The skill, the agents and the hook that keeps them apart use Claude Code features. `check.py` and the other tools are
 plain Python and work without it, but the workflow documents and the agent definitions would need porting to another agent host.
 
 **Do I need git?**

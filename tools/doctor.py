@@ -19,7 +19,7 @@ import common  # noqa: E402
 import results  # noqa: E402
 import store  # noqa: E402
 
-AGENTS = ("tracespec-coder", "tracespec-test-writer")
+AGENTS = ("tracespec-coder", "tracespec-test-writer", "tracespec-reviewer")
 MIN_PYTHON = (3, 10)
 MIN_CLAUDE = (2, 1, 139)           # runs a hook that has `args`; an older one ignores them, and the guard would be off without a word
 BLOCKING_CLAUDE = (2, 1, 295)      # knows `onFailure: block`: a guard that cannot start stops the call
@@ -115,17 +115,19 @@ def smoke_test(python: str, guard: Path, role: str, project: Path | None, layout
     """Ask the real hook to read a file that must be hidden from this role. None when the project gives nothing to test with."""
     if project is None or layout is None:
         return None
-    globs = layout["tests"] if role == "coder" else layout["code"]
-    prefix = next((p for p in (common.literal_prefix(g) for g in globs) if p), None)
+    if role == "reviewer":
+        prefix, tool = ".", "Write"                          # it may read everything and write nothing
+    else:
+        prefix, tool = next((p for p in (common.literal_prefix(g) for g in layout["tests" if role == "coder" else "code"]) if p), None), "Read"
     if prefix is None:
         return None
-    event = {"cwd": str(project), "tool_name": "Read", "tool_input": {"file_path": str(project / prefix / "probe.txt")}}
+    event = {"cwd": str(project), "tool_name": tool, "tool_input": {"file_path": str(project / prefix / "probe.txt")}}
     try:
         p = subprocess.run([python, str(guard), role], input=json.dumps(event), capture_output=True, text=True, timeout=20)
     except (OSError, subprocess.TimeoutExpired) as e:
         return ("FAIL", f"the {role} guard hook could not run: {e}")
     if '"deny"' not in p.stdout:
-        return ("FAIL", f"the {role} guard hook let a read of {prefix}/ through (exit {p.returncode}): the isolation does not work. "
+        return ("FAIL", f"the {role} guard hook let a {tool.lower()} in {prefix}/ through (exit {p.returncode}): the isolation does not work. "
                         f"{p.stderr.strip()[-200:]}")
     return None
 

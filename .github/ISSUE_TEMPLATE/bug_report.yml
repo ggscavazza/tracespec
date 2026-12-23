@@ -23,7 +23,7 @@ body:
       label: What happened
       description: The actual behaviour. Paste the command you ran and its full output (`check.py` prints finding codes), plus any error. Remove credentials, tokens and anything private first.
       placeholder: |
-        `check.py . --archive --ir-open 0` printed `TEST004 ... AC-3 has no passing test` although the test passes when I run it myself.
+        `check.py . --archive` printed `TEST004 ... AC-3 has no passing test` although the test passes when I run it myself.
     validations:
       required: true
 

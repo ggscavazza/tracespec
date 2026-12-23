@@ -99,7 +99,7 @@ class DoctorTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             checks = doctor.doctor(make_project(tmp), Path(tmp) / "none", run=False)
             fails = messages(checks, "FAIL")
-            self.assertEqual(len(fails), 2)
+            self.assertEqual(len(fails), len(doctor.AGENTS))
             self.assertIn("python install.py", fails[0])
 
     def test_a_hook_whose_python_is_gone_is_a_problem(self):
@@ -108,8 +108,17 @@ class DoctorTests(unittest.TestCase):
             for f in agents.glob("*.md"):
                 f.write_text(f.read_text().replace(Path(sys.executable).as_posix(), "C:/no/such/python.exe"))
             fails = messages(doctor.doctor(root, agents, run=False), "FAIL")
-            self.assertEqual(len(fails), 2)
+            self.assertEqual(len(fails), len(doctor.AGENTS))
             self.assertIn("does not exist", fails[0])
+
+    def test_a_reviewer_that_could_write_is_a_problem(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root, layout = make_project(tmp), {"tests": ["tests/**"], "code": ["src/**"]}
+            guard = INSTALL.parent / "tools" / "guard.py"
+            self.assertIsNone(doctor.smoke_test(sys.executable, guard, "reviewer", root, layout))
+            harmless = Path(tmp) / "guard.py"
+            harmless.write_text("print('{}')\n")
+            self.assertIn("let a write", doctor.smoke_test(sys.executable, harmless, "reviewer", root, layout)[1])
 
     def test_a_hook_that_needs_a_shell_is_named(self):
         old = '          command: "\\"C:/py/python.exe\\" \\"C:/skill dir/tools/guard.py\\" coder"\n'
@@ -121,7 +130,7 @@ class DoctorTests(unittest.TestCase):
                 with mock.patch.object(doctor, "os", mock.Mock()) as fake:
                     fake.name = system
                     found = doctor.agent_checks(Path(tmp), None, None)
-                self.assertEqual(levels(found), [level, level])
+                self.assertEqual(levels(found), [level] * len(doctor.AGENTS))
                 self.assertIn("without Git Bash", found[0][1])
 
     def test_the_version_of_claude_code(self):

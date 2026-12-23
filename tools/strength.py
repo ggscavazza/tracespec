@@ -11,6 +11,7 @@ from __future__ import annotations
 import ast
 import copy
 import functools
+import re
 import time
 from pathlib import Path
 
@@ -231,7 +232,7 @@ def measure(project: Path, layout: dict, g, symbols: list[str], limit: int = MAX
             skipped.add(path)
             continue
         possible += [dict(b, path=path) for b in found]
-    out = {"skipped": sorted(skipped), "possible": len(possible), "noticed": 0, "tried": 0, "seconds": 0, "findings": []}
+    out = {"skipped": sorted(skipped), "possible": len(possible), "noticed": 0, "tried": 0, "seconds": 0, "findings": [], "untried": []}
     if not possible:
         return dict(out, nothing=True)
     findings = out["findings"]
@@ -267,8 +268,11 @@ def measure(project: Path, layout: dict, g, symbols: list[str], limit: int = MAX
                 findings.append(f"{path}: the tests of {', '.join(cs)} pass even when this file cannot be loaded, so they do not run it "
                                 "(or they run an installed copy)")
             (folder / path).write_text(code, encoding="utf-8")
-        for b in in_turn([b for b in possible if b["path"] not in unseen and serves[b["path"], b["symbol"]]], limit):
+        queue = in_turn([b for b in possible if b["path"] not in unseen and serves[b["path"], b["symbol"]]], limit)
+        out["untried"] = [describe(b, []) for b in possible if b not in queue]
+        for n, b in enumerate(queue):
             if out["tried"] and time.monotonic() - start > budget:
+                out["untried"] += [describe(x, []) for x in queue[n:]]
                 break
             cs = serves[b["path"], b["symbol"]]
             (folder / b["path"]).write_text(b["code"](), encoding="utf-8")
@@ -276,11 +280,21 @@ def measure(project: Path, layout: dict, g, symbols: list[str], limit: int = MAX
             if noticed(cs):
                 out["noticed"] += 1
             else:
-                findings.append(f"{b['path']}:{b['line']}: no test of {', '.join(cs)} notices when `{b['before']}` becomes `{b['after']}`"
-                                + (f" in `{b['source']}`" if b["source"] != b["before"] else ""))
+                findings.append(describe(b, cs))
             (folder / b["path"]).write_text(clean[b["path"]], encoding="utf-8")
         out["seconds"] = round(time.monotonic() - start)
+        out["untried"] = [key(t) for t in out["untried"]]
     return out
+
+
+def describe(b: dict, criteria: list[str]) -> str:
+    return (f"{b['path']}:{b['line']}: no test of {', '.join(criteria)} notices when `{b['before']}` becomes `{b['after']}`"
+            + (f" in `{b['source']}`" if b["source"] != b["before"] else ""))
+
+
+def key(finding: str) -> str:
+    """A finding without its line number and criteria: the same break after an edit somewhere else in the file."""
+    return re.sub(r"(:\d+)?: (no test|the tests) of [^`]*? (notices when|pass even when) ", ": ", finding)
 
 
 def tree_hash(project: Path) -> str:

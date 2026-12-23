@@ -17,8 +17,11 @@ logger package.
 
 **`no .tracespec.json found`.** Run the command inside the project, or pass the project path. The first `/tracespec propose` creates it.
 
-**The agent keeps asking to read files by name instead of searching.** Your tests sit next to your code (`foo.ts` and `foo.test.ts`), and
-no search can leave the hidden files out, so the build agents have searching switched off. This is by design.
+**A build agent's search is refused.** The search would read a file that is hidden from it, and the message names the file. The agent can
+search a folder without such files, or leave them out by name (`glob="!*.test.ts"`). This is by design.
+
+**`--go` prints `STOPPED`.** A step it can do itself did not pass, and doing it again would change nothing. The reason is in the lines above
+it, what to do is below it.
 
 ## Checks that refuse
 

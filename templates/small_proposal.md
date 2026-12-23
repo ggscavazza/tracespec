@@ -8,7 +8,7 @@ Ref: <<optional: a ticket, issue or URL; leave the line out if the team has no t
 
 > For a change of about 3 rules or fewer, about 3 files, one capability. If it grows past 3 rules the check warns:
 > switch the change to the standard tier. Every FR, NFR and D names its source. IDs are never renumbered.
-> Write a pipe inside a table cell as `\|`; a bare one starts a new column and is refused.
+> Write a pipe inside a table cell as `\|`; a bare one starts a new column and is refused. Leave out the parts of the delta you do not need.
 > The tests and the code are written from this file by two separate agents who never see each other's work.
 
 ## Request
@@ -91,5 +91,7 @@ Exact name, location, signature, behaviour on error. Test names carry the criter
 
 ## Tasks
 
-- [ ] T-1 The interfaces as stubs, coder only (serves D-1)
-- [ ] T-2 <<behaviour>> (serves FR-<<n>>, AC-<<n>>, needs T-1)
+Every ADDED or MODIFIED criterion and every D is named by a task. One task is often enough. Only when the tests call something that does not
+exist yet, a first task creates it as a stub: `T-1 The interfaces as stubs (serves D-1)`.
+
+- [ ] T-1 <<behaviour>> (serves D-1, FR-<<n>>, AC-<<n>>)

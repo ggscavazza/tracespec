@@ -57,7 +57,9 @@ These are what make a check worth trusting. A pull request that breaks one needs
 | Add a check on proposals and deltas | `check_text`, `check_deltas` and `evaluate` in `tools/check.py`; merge rules in `tools/living.py` |
 | Add a coverage or test check | `check` in `tools/tracing.py` |
 | Change what the audit flags | `audit` and `reconfirm` in `tools/ledger.py` |
-| Change the order of the process, or what `--next` says | `tools/steps.py`; the workflow parts it names in `workflows/*.md` |
+| Change the order of the process, what `--go` does by itself, or what it says | `tools/steps.py` (a step with `auto` needs no judgement); the workflow parts it names in `workflows/*.md` |
+| Change what is recorded about a change, or what the developer sees | `tools/records.py` (attempts, findings), `tools/summary.py` (the approval, the report) |
+| Change which sentences count as unclear | `tools/clarity.py` |
 | Change how tests are tested | `tools/strength.py` (which breaks), `tools/sandbox.py` (the copy they run in) |
 | Change what the quick lane accepts | `check` in `tools/quick.py` |
 | Change what Claude is told about covered code | `tools/context.py` |

@@ -150,7 +150,7 @@ def noted(project: Path, key: str) -> str | None:
 
 def drop_notes(project: Path, change: str) -> None:
     with store.cache(project) as c:
-        c.execute("DELETE FROM note WHERE key IN (?, ?, ?)", tuple(f"{change}:{k}" for k in ("gate3", "gate4", "strength")))
+        c.execute("DELETE FROM note WHERE substr(key, 1, ?) = ?", (len(change) + 1, change + ":"))
 
 
 # ---- test runs, and when they go stale ---------------------------------------------------------------------

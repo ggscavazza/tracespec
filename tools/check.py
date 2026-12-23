@@ -11,7 +11,9 @@ Set up and health:
                                                the test command (run once unless --no-run)
 
 What to do:
-    check.py <project> --next                  where the active change stands, and the one next step (start here, and after each step)
+    check.py <project> --go                    do every next step that needs no judgement, and stop at the first one that does (start
+                                               here). After any command that writes, --go goes on in the same call
+    check.py <project> --next                  only say where the active change stands, and the one next step
     check.py <project> --new <name> [--tier small|standard] [--title "..."]    start a change: its entry in the state file, and
                                                the baseline of the tests that exist before it
 
@@ -29,13 +31,18 @@ Checks:
                                                target's) one thing at a time in a copy, and runs its tests (Python only)
 
 Commands that write (the tool does the bookkeeping; the agents cannot):
-    check.py <project> --baseline              step 0: run the suite, record existing tests and uncommitted files
+    check.py <project> --baseline              run the suite, record existing tests and uncommitted files (--new does it)
     check.py <project> --approve change --by NAME --words "..."    record the developer's approval of the proposal
     check.py <project> --approve build  --by NAME --words "..."    record a build approval (only when asked)
     check.py <project> --amend --note "..."    record an edit of an approved proposal that changed no delta row
-    check.py <project> --task-start T-n        remember which files are dirty before a task
-    check.py <project> --task-done T-n         tick the task if its criteria pass, and record the files it changed
-    check.py <project> --archive --ir-open N   close: merge the deltas into the living specs, lock, move to archive/
+    check.py <project> --task-start T-n [--note "..."] [--by NAME]    log a coding attempt and note every symbol. --note: what a second
+                                               attempt does differently. --by: who allowed more than three
+    check.py <project> --task-done T-n         tick the task if its criteria pass and nothing else broke, and record what it changed
+    check.py <project> --checks                run the project's own checks (`checks` in .tracespec.json: lint, types, build)
+    check.py <project> --review "..." ["..."] | --review none    record the findings of the independent review
+    check.py <project> --settle ID... --as fixed|not-a-problem --note "..." | --as follow-up --by NAME --words "..."
+    check.py <project> --skip strength|review|checks --by NAME --words "..."    the developer decides to go on without a check
+    check.py <project> --archive               close: merge the deltas into the living specs, lock, move to archive/, print a report
     check.py <project> --reconfirm <capability|ID>... --note "..."   refresh the lock after a refactor (tests must pass)
     check.py <project> --overview              create the skeleton of the developer overview (docs/features/<change>.md)
 
@@ -61,10 +68,12 @@ import json
 import os
 import re
 import shutil
+import subprocess
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import clarity  # noqa: E402
 import context  # noqa: E402
 import current  # noqa: E402
 import graph  # noqa: E402
@@ -73,9 +82,11 @@ import links  # noqa: E402
 import living  # noqa: E402
 import overview  # noqa: E402
 import quick  # noqa: E402
+import records  # noqa: E402
 import steps  # noqa: E402
 import store  # noqa: E402
 import strength  # noqa: E402
+import summary  # noqa: E402
 import tracing  # noqa: E402
 from common import (ID_RE, STATE, DocumentError, StateError, active_change, archive_dir, change_dir, changes_dir,  # noqa: E402
                     classify, find_project, fingerprint_code, fingerprint_text, is_known_failing, layout_of, load_state, matches,
@@ -83,11 +94,6 @@ from common import (ID_RE, STATE, DocumentError, StateError, active_change, arch
 
 REQUIRED_HEADINGS = ["goal", "existing code facts", "interfaces the tests call", "affected areas"]
 SOURCE_IDS = re.compile(r"\b(Q|ASM|OPEN|G)-\d+\b")
-APPROVAL_HEADER = "| Document | Version | Approver's words (exact) | Name | Date | Gate | Fingerprint |"
-AMENDMENT_HEADER = "| Date | Proposal version | Note | Fingerprint before | Fingerprint after |"
-NEW_LOG = ("# Review log\n\n## Approvals\n\n" + APPROVAL_HEADER + "\n|---|---|---|---|---|---|---|\n\n"
-           "## Amendments\n\nEdits to an approved proposal that changed no delta row.\n\n" + AMENDMENT_HEADER +
-           "\n|---|---|---|---|---|\n\n## Review notes\n\n| ID | Note (word for word) | Outcome | Date |\n|---|---|---|---|\n")
 
 
 # ---- small helpers -----------------------------------------------------------------------------------------
@@ -180,10 +186,10 @@ class UsageError(Exception):
     pass
 
 
-KNOWN_FLAGS = frozenset("""--amend --approve --archive --audit --baseline --by --change --ci --context --depth --detect --diff --doctor --down
---export --fingerprint --gate --help --impact --init --install-hooks --ir-open --json --limit --list --living --matrix --mermaid
---new --next --next-id --no-run --note --overview --quick --quiet --reconfirm --run --show --story --strength --sync --task-done --task-start --tier --title --trace --up
---version --view --words""".split())
+KNOWN_FLAGS = frozenset("""--amend --approve --archive --as --audit --baseline --by --change --checks --ci --context --depth --detect --diff
+--doctor --down --export --fingerprint --gate --go --help --impact --init --install-hooks --ir-open --json --limit --list --living --matrix
+--mermaid --new --next --next-id --no-run --note --overview --quick --quiet --reconfirm --review --run --settle --show --skip --story
+--strength --sync --task-done --task-start --tier --title --trace --up --version --view --words""".split())
 
 
 def rest_after(args: list[str], name: str) -> list[str]:
@@ -196,23 +202,6 @@ def rest_after(args: list[str], name: str) -> list[str]:
             break
         out.append(a)
     return out
-
-
-def append_row(path: Path, header_start: str, row: str) -> None:
-    """Add a row at the end of the table whose header line starts with header_start (the log is created if missing)."""
-    text = read(path) or NEW_LOG
-    lines = text.split("\n")
-    for n, line in enumerate(lines):
-        if line.startswith(header_start):
-            m = n + 1
-            while m < len(lines) and lines[m].lstrip().startswith("|"):
-                m += 1
-            lines.insert(m, row)
-            break
-    else:
-        lines += ["", header_start, "|---|", row]
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text("\n".join(lines), encoding="utf-8")
 
 
 def set_status_line(path: Path, status: str) -> None:
@@ -229,19 +218,24 @@ def doc_version(text: str) -> str:
     return m.group(1) if m else "?"
 
 
-def affected_paths(text: str) -> list[str]:
-    """The paths in the 'Affected areas' table (first column)."""
+def affected_areas(text: str) -> list[tuple[str, str]]:
+    """The 'Affected areas' table: (path, new or changed)."""
     out, on = [], False
     for line in text.splitlines():
         if line.lstrip().startswith("#"):
             on = "affected areas" in line.lower()
             continue
         if on and line.lstrip().startswith("|"):
-            first = split_cells(line)[0].strip("*` ")
+            cells = split_cells(line)
+            first = cells[0].strip("*` ")
             if not first or set(first) <= set("-: ") or first.lower() == "path" or "<<" in first:
                 continue
-            out.append(first.replace("\\", "/"))
+            out.append((first.replace("\\", "/"), cells[1] if len(cells) > 1 else ""))
     return out
+
+
+def affected_paths(text: str) -> list[str]:
+    return [path for path, _what in affected_areas(text)]
 
 
 def design_rows_text(text: str) -> str:
@@ -457,6 +451,8 @@ def evaluate(project: Path, layout: dict, problems: list[str], change: str | Non
     check_text(ch, known, gate, f, layout)
     caps_after, ops, touched = check_deltas(project, ch, name, caps, f)
     ctx.update(caps=caps, caps_after=caps_after, ops=ops, touched=touched)
+    if gate == 2:                                    # later the sentences are approved
+        clarity.check(ch["rows"], {i: c for st in caps_after.values() for i, c in st["criteria"].items()}, f.add)
     fr = sum(1 for r in ch["rows"] if r["op"] != "REMOVED" and r["id"].startswith(("FR-", "NFR-")))
     stats["rules"] = fr
     if feat.get("tier") == "small" and fr > 3:
@@ -547,7 +543,7 @@ def evaluate(project: Path, layout: dict, problems: list[str], change: str | Non
     return f, stats, ctx
 
 
-# ---- detection (step 0) ------------------------------------------------------------------------------------
+# ---- detection ---------------------------------------------------------------------------------------------
 
 def detect(project: Path) -> dict:
     has = lambda *names: any((project / n).exists() for n in names)  # noqa: E731
@@ -616,15 +612,15 @@ def cmd_approve(project, layout, problems, kind, args) -> int:
                                              "date": today(), "note": ""})
         feat["phase"] = "apply"
         set_status_line(ch["dir"] / "proposal.md", "Approved")
-        append_row(log, "| Document | Version |", table_row(["Proposal", version, words, by, today(), "approve", fp]))
+        records.add(log, records.APPROVALS, ["Proposal", version, words, by, today(), "approve", fp])
         print(f"APPROVED proposal v{version} by {by}. Next: apply.")
     else:
         code = fingerprint_code(project, layout)
         feat.setdefault("gates", []).append({"step": "build", "version": version, "approvedBy": [by], "words": words,
                                              "date": today(), "note": "code " + code})
         feat["codeFingerprint"] = code
-        append_row(log, "| Document | Version |", table_row(["Build", version, words, by, today(), "build", code]))
-        print(f"BUILD APPROVED by {by} (code {code}). Archive it next: check.py <project> --archive --ir-open 0")
+        records.add(log, records.APPROVALS, ["Build", version, words, by, today(), "build", code])
+        print(f"BUILD APPROVED by {by} (code {code}). Archive it next: check.py <project> --archive")
     save_state(project, state)
     return 0
 
@@ -655,8 +651,7 @@ def cmd_amend(project, layout, problems, args) -> int:
     if new == old:                                       # only the task list changed
         old, new = f"tasks {old_tasks}", f"tasks {new_tasks}"
     feat.setdefault("amendments", []).append({"date": today(), "note": note, "from": old, "to": new})
-    append_row(ch["dir"] / "review_log.md", "| Date | Proposal version |",
-               table_row([today(), doc_version(ch["proposal"]), note, old, new]))
+    records.add(ch["dir"] / "review_log.md", records.AMENDMENTS, [today(), doc_version(ch["proposal"]), note, old, new])
     save_state(project, state)
     print(f"amendment recorded (proposal v{doc_version(ch['proposal'])} stays approved)")
     return 0
@@ -680,14 +675,14 @@ def cmd_new(project, layout, args) -> int:
     state["activeChange"] = name
     change_dir(project, name).mkdir(parents=True, exist_ok=True)
     save_state(project, state)
-    print(f"change {name} started ({tier}); its documents go to .tracespec/changes/{name}/")
+    print(f"change {name} started ({tier})")
     if others:
         print(f"still unfinished: {', '.join(others)} (--change NAME works on another one)")
     return record_baseline(project, layout, state, name)
 
 
 def record_baseline(project: Path, layout: dict, state: dict, change: str | None) -> int:
-    """Run the suite before the change and record the names of the existing tests (step 0)."""
+    """Run the suite before the change and record the names of the existing tests."""
     import results
     name, feat = active_change(state, change)
     if not name or not feat:
@@ -714,20 +709,45 @@ def record_baseline(project: Path, layout: dict, state: dict, change: str | None
 
 
 def cmd_task_start(project, layout, args) -> int:
-    """Note the hash of every code symbol before a task, so --task-done can tell which symbols the task touched."""
-    tid = opt(args, "--task-start")
-    state = load_state(project)
-    name, feat = active_change(state, opt(args, "--change"))
-    if not name or not tid:
-        print("--task-start T-n (with an active change)")
+    """Start a coding attempt: log it, and note the hash of every code symbol, so --task-done can tell which ones the task touched."""
+    tid, idea, by = opt(args, "--task-start"), opt(args, "--note") or "", opt(args, "--by")
+    name, feat = active_change(load_state(project), opt(args, "--change"))
+    if not name or not feat or not tid:
+        print('--task-start T-n [--note "what this attempt does differently"] (with an active change)')
         return 2
-    n = current.take_snapshot(project, layout, f"{name}/{tid}")
-    print(f"{tid} started ({n} code symbols noted)")
+    ch = load_change(project, name)
+    tasks = tracing.parse_tasks(ch["tasks_text"])
+    if tid not in tasks:
+        print(f"{tid} is not in the task list")
+        return 2
+    log = ch["dir"] / "build_loop.md"
+    tries = records.attempts(log, tid)
+    if not tries or not records.is_open(tries[-1]):
+        if tries and not idea:
+            print(f'attempt {len(tries)} of {tid} failed ({tries[-1][3]}): say what the next one does differently, with --note "..."')
+            return 2
+        if len(tries) >= records.MAX_ATTEMPTS and not by:
+            print(f"{tid} had {len(tries)} coding attempts: only the developer can allow another one (--by NAME)")
+            return 1
+        idea += f" (allowed by {by})" if by else ""
+        runs, before = current.run_state(project), []
+        gone = {r["id"] for r in ch["rows"] if r["op"] == "REMOVED"}
+        for ac in [i for i in tasks[tid]["serves"] if i.startswith("AC-") and i not in gone]:
+            r = runs.get(ac)
+            before.append(f"{ac} " + ("not run" if r is None or r["stale"] else r["status"].lower()))
+        n = records.start_attempt(log, tid, ", ".join(before) or "none", idea, today())
+    else:
+        n = len(tries)
+    key = f"{name}/{tid}"
+    if not current.has_snapshot(project, key):               # a second attempt adds to what the first one changed
+        current.take_snapshot(project, layout, key)
+    current.note(project, f"{name}:{tid}:tree", strength.tree_hash(project))
+    print(f"{tid} started (attempt {n})")
     return 0
 
 
 def cmd_task_done(project, layout, args) -> int:
-    """Tick a task, but only when every criterion it serves has a passing test, and record the symbols it touched."""
+    """Tick a task, but only when every criterion it serves has a passing test and nothing else broke, and record the symbols it touched."""
     tid = opt(args, "--task-done")
     state = load_state(project)
     name, feat = active_change(state, opt(args, "--change"))
@@ -739,6 +759,7 @@ def cmd_task_done(project, layout, args) -> int:
     if tid not in tasks:
         print(f"{tid} is not in the task list")
         return 2
+    log = ch["dir"] / "build_loop.md"
     removed = {r["id"] for r in ch["rows"] if r["op"] == "REMOVED"}      # a removed criterion has no test any more
     acs = [i for i in tasks[tid]["serves"] if i.startswith("AC-") and i not in removed]
     if acs:
@@ -748,8 +769,18 @@ def cmd_task_done(project, layout, args) -> int:
             return 2
         passing = ledger.passing_ids(layout, cases)
         missing = [a for a in acs if a not in passing]
-        if missing:
-            print(f"NOT DONE: no passing test for {', '.join(missing)}")
+        later = {i for t, d in tasks.items() if t != tid and not d["done"] for i in d["serves"]}      # still expected to fail
+        failing = [c for c in cases if c["status"] in ("fail", "error") and not is_known_failing(c, layout["knownFailing"])]
+        broken = [c for c in failing if not set(c["ids"]) & (later | set(acs))]
+        if missing or broken:
+            why = "; ".join([f"no passing test for {', '.join(missing)}"] * bool(missing) + [f"{len(broken)} other test(s) fail"] * bool(broken))
+            print(f"NOT DONE: {why}")
+            for c in [c for c in failing if set(c["ids"]) & set(missing)] + broken:
+                print(f"  FAIL {c['name']} -- {c['reason']}")
+            if broken:
+                print("  (a test that failed before the change belongs in layout.knownFailing, when the developer agrees)")
+            records.end_attempt(log, tid, why)
+            current.note(project, f"{name}:{tid}:tree", strength.tree_hash(project))
             return 1
     key = f"{name}/{tid}"
     touched = current.touched_since(project, layout, key)
@@ -765,23 +796,133 @@ def cmd_task_done(project, layout, args) -> int:
         return 2
     target.write_text(new, encoding="utf-8")
     current.drop_snapshot(project, key)
+    records.end_attempt(log, tid, "done")
     print(f"{tid} done" + (f"; {len(syms)} symbol(s) in {len(files)} file(s)" if syms else "; no code symbol recorded"))
     return 0
 
 
+# ---- findings, skipped checks and the project's own checks -------------------------------------------------
+
+def cmd_review(project, layout, args) -> int:
+    """The independent reviewer records what it found, word for word; `--review none` says that it looked and found nothing."""
+    texts = [t for t in rest_after(args, "--review") if t.strip()]
+    name, feat = active_change(load_state(project), opt(args, "--change"))
+    if not texts or not name or not feat or feat.get("phase") == "archived":
+        print('--review "<finding>" ["<finding>" ...] | --review none (with an active change)')
+        return 2
+    log = change_dir(project, name) / "review_log.md"
+    none = [t.strip().lower().rstrip(".") for t in texts] in (["none"], ["no findings"])
+    ids = records.add_findings(log, "IR", ["no findings"] if none else texts, *(["not a problem", "nothing found"] if none else []))
+    for i in [] if none else ids:                    # for --settle: which files the finding is about
+        current.note(project, f"{name}:{i}", strength.tree_hash(project))
+    print("review recorded: no findings" if none else f"recorded: {', '.join(ids)}")
+    return 0
+
+
+OUTCOMES = {"fixed": "fixed", "not-a-problem": "not a problem", "follow-up": "follow-up"}
+
+
+def cmd_settle(project, layout, args) -> int:
+    """Write what became of findings. Only the developer can put one off; 'fixed' needs a change of the code or the tests."""
+    ids, how, note, by, words = rest_after(args, "--settle"), opt(args, "--as"), opt(args, "--note"), opt(args, "--by"), opt(args, "--words")
+    name, feat = active_change(load_state(project), opt(args, "--change"))
+    if not ids or how not in OUTCOMES or not name or not feat:
+        print('--settle IR-1 [ST-2 ...] --as fixed --note "T-n" | --as not-a-problem --note "why" | --as follow-up --by NAME --words "..."')
+        return 2
+    if how == "follow-up" and not (by and words) or how != "follow-up" and not note:
+        print("--as follow-up needs --by and --words: the developer decides what is done later" if how == "follow-up" else f"--as {how} needs --note")
+        return 2
+    if how == "fixed":
+        same = [i for i in ids if current.noted(project, f"{name}:{i}") == strength.tree_hash(project)]
+        if same:
+            print(f"NOT SETTLED: neither the code nor the tests changed since {', '.join(same)} was recorded, so it cannot be fixed")
+            return 1
+    missing = records.settle(change_dir(project, name) / "review_log.md", ids, OUTCOMES[how], f"{by}: {words}" if how == "follow-up" else note)
+    if missing:
+        print(f"not in the review log: {', '.join(missing)}")
+        return 2
+    print(f"settled as {OUTCOMES[how]}: {', '.join(ids)}")
+    return 0
+
+
+def cmd_skip(project, layout, args) -> int:
+    """Go on without a check, because the developer said so. The log and the closing report name it."""
+    what, by, words = opt(args, "--skip"), opt(args, "--by"), opt(args, "--words")
+    state = load_state(project)
+    name, feat = active_change(state, opt(args, "--change"))
+    if what not in steps.SKIPPABLE or not by or not words or not name or not feat:
+        print(f'--skip {" | ".join(steps.SKIPPABLE)} --by NAME --words "the developer\'s exact words" (the approval, the tests and their coverage '
+              "cannot be skipped)")
+        return 2
+    feat.setdefault("skipped", {})[what] = f"{by}: {words}"
+    save_state(project, state)
+    records.add(change_dir(project, name) / "review_log.md", records.SKIPPED, [today(), what, f"{by}: {words}"])
+    print(f"{what} is skipped for {name}; the closing report says so")
+    return 0
+
+
+def cmd_checks(project, layout, args) -> int:
+    """Run the project's own checks (`checks` in .tracespec.json: lint, types, build) in the project folder."""
+    state = load_state(project)
+    checks = [c for c in state.get("checks") or [] if isinstance(c, dict) and c.get("cmd")]
+    if not checks:
+        print("no checks are configured (`checks` in .tracespec.json)")
+        return 0
+    failed = 0
+    for c in checks:
+        cmd = c["cmd"]
+        try:
+            p = subprocess.run(cmd, cwd=project, shell=isinstance(cmd, str), capture_output=True, text=True, encoding="utf-8", errors="replace",
+                               timeout=900)
+            rc, out = p.returncode, (p.stdout + p.stderr).strip()
+        except (OSError, subprocess.TimeoutExpired) as e:
+            rc, out = 1, str(e)
+        print(f"{'ok  ' if rc == 0 else 'FAIL'} {c.get('name') or cmd}")
+        if rc:
+            failed += 1
+            print("\n".join("  " + line for line in out.splitlines()[-20:]))
+    name, _feat = active_change(state, opt(args, "--change"))
+    current.sync(project, layout)                    # a formatter may have changed files
+    if name and not failed:
+        current.note(project, f"{name}:checks", strength.tree_hash(project))
+    return 1 if failed else 0
+
+
+def build_approved(project: Path, layout: dict, state: dict, feat: dict) -> bool:
+    """With `"approveBuild": true` in the state file, a change closes only after somebody approved exactly this code."""
+    return state.get("approveBuild") is not True or feat.get("codeFingerprint") == fingerprint_code(project, layout)
+
+
+def change_files(project: Path, layout: dict, name: str, feat: dict) -> list[str]:
+    """The files this change created or changed, committed or not, as git sees them (without TraceSpec's own)."""
+    files = ledger.changed_files(project) or []
+    files += (ledger.committed_files(project, feat["startCommit"]) or []) if "startCommit" in feat else []
+    skip = set(read_baseline(project, name, feat)[1])
+    return sorted({f for f in files if f not in skip and f != ".gitignore" and classify(f, layout) != "protected" and "__pycache__" not in f})
+
+
 def cmd_archive(project, layout, problems, args) -> int:
     """Close a change: merge its deltas into the living specs, lock them, and move the folder to the archive."""
-    ir = opt(args, "--ir-open")
-    if ir is None or not ir.isdigit():
-        print("--archive needs --ir-open N: the number of independent-review findings that are still open")
+    ir = opt(args, "--ir-open")                      # from before the tool kept the review log: a count given by hand
+    if "--ir-open" in args and not (ir or "").isdigit():
+        print("--ir-open N: the number of independent-review findings that are still open (leave it out: the review log says it)")
         return 2
     f, stats, ctx = evaluate(project, layout, problems, opt(args, "--change"), 5, run=True)
     print_findings(f)
     if f.errors or ctx is None or ctx["ch"]["proposal"] is None:
         print(f"NOT ARCHIVED: {f.errors} error(s) to fix first")
         return 1
-    if int(ir) > 0:
-        print(f"NOT ARCHIVED: {ir} review finding(s) still open. Ask the developer to decide, then archive again")
+    log = read(ctx["ch"]["dir"] / "review_log.md")
+    unsettled, reviews = records.open_reviews(log)
+    if unsettled or int(ir or 0) > 0:
+        print(f"NOT ARCHIVED: {len(unsettled) or ir} review finding(s) still open{': ' + ', '.join(unsettled) if unsettled else ''}. "
+              "Settle them (--settle), then archive again")
+        return 1
+    if ir is None and not reviews and "review" not in (ctx["feat"].get("skipped") or {}):
+        print("NOT ARCHIVED: no independent review is recorded (--review records it; check.py <project> --next)")
+        return 1
+    if not build_approved(project, layout, ctx["state"], ctx["feat"]):
+        print("NOT ARCHIVED: approveBuild is on in .tracespec.json, and nobody approved this build (--approve build)")
         return 1
     state, name, feat, ch = ctx["state"], ctx["name"], ctx["feat"], ctx["ch"]
     caps, caps_after, touched, cases = ctx["caps"], ctx["caps_after"], ctx["touched"], ctx["cases"] or []
@@ -839,10 +980,10 @@ def cmd_archive(project, layout, problems, args) -> int:
     words = "archived: every criterion passes, no review finding open, no file outside the affected areas"
     feat.setdefault("gates", []).append({"step": "archive", "version": doc_version(ch["proposal"]), "approvedBy": ["automatic"],
                                          "words": words, "date": today(), "note": ""})
-    append_row(ch["dir"] / "review_log.md", "| Document | Version |",
-               f"| Archive | {doc_version(ch['proposal'])} | {words} | automatic | {today()} | archive | "
-               f"{fingerprint_code(project, layout)} |")
+    records.add(ch["dir"] / "review_log.md", records.APPROVALS,
+                ["Archive", doc_version(ch["proposal"]), words, "automatic", today(), "archive", fingerprint_code(project, layout)])
     archive_dir(project).mkdir(parents=True, exist_ok=True)
+    report = summary.closing(project, layout, name, feat, ch, ctx["model"], change_files(project, layout, name, feat))
     baseline_file(project, name).unlink(missing_ok=True)
     shutil.move(str(ch["dir"]), str(dest))
     # An archived change keeps a small stub: the approval record is in its review_log.md and the ledger, the rest is not read again.
@@ -862,6 +1003,8 @@ def cmd_archive(project, layout, problems, args) -> int:
     print(f"ARCHIVED {name}: living specs updated for {', '.join(written)}; moved to {feat['archivedAs']}")
     for n in notes:
         print("  " + n)
+    print("REPORT, for the developer in their language:")
+    print("\n".join("  " + line for line in report))
     return 0
 
 
@@ -932,6 +1075,12 @@ def cmd_strength(project, layout, args) -> int:
         return 2
     if not target:
         current.note(project, f"{name}:strength", strength.tree_hash(project))
+        state = load_state(project)
+        state["changes"][name]["strength"] = {"noticed": r["noticed"], "tried": r["tried"]}
+        save_state(project, state)
+        open_ = records.record_breaks(change_dir(project, name) / "review_log.md", r["findings"], set(r["untried"]), strength.key)
+        if open_:
+            print(f"in the review log, to settle: {', '.join(open_)}")
     if r.get("nothing"):
         print("strength: there is nothing in this code to break")
         return 0
@@ -1024,70 +1173,109 @@ def cmd_list(project) -> int:
     return 0
 
 
-def cmd_next(project, layout, problems, args) -> int:
-    """Print where the change stands and the one next step. Runs no test, and decides from the files only."""
+def where(project: Path, layout: dict, problems: list[str], change: str | None) -> tuple[list[str], steps.Step]:
+    """Where the change stands (lines to print) and the one next step. Runs no test, and decides from the files only."""
     state = load_state(project)
-    name, feat = active_change(state, opt(args, "--change"))
+    name, feat = active_change(state, change)
     unfinished = [n for n, c in (state.get("changes") or {}).items() if c.get("phase") != "archived"]
     drift: dict[str, int] = {}
     for x in ledger.audit(project, layout, None):
         if x["severity"] == "error":
             drift[x["capability"]] = drift.get(x["capability"], 0) + 1
-    drifted = "DRIFT: " + ", ".join(f"{c} ({n})" for c, n in sorted(drift.items())) + \
-        ". Code, tests or a spec changed outside a change: run --audit and tell the developer (workflows/audit.md)"
+    drifted = ["DRIFT: " + ", ".join(f"{c} ({n})" for c, n in sorted(drift.items())) +
+               ". Code, tests or a spec changed outside a change: run --audit and tell the developer (workflows/audit.md)"] if drift else []
     if not name or not feat or feat.get("phase") == "archived":
-        if name and not feat:
-            print(f"there is no change '{name}'")
-        print("no active change" + (f"; unfinished: {', '.join(unfinished)} (go on with one: --change NAME)" if unfinished else ""))
-        if drift:
-            print(drifted)
+        out = [f"there is no change '{name}'"] if name and not feat else []
+        out.append("no active change" + (f"; unfinished: {', '.join(unfinished)} (go on with one: --change NAME)" if unfinished else ""))
         if problems or not layout["testCmd"]:
             step = steps.Step("the layout in .tracespec.json is not complete", [*problems, "find out how this project runs its tests, and "
                               "confirm it with the developer"], "workflows/discover.md")
         else:
             step = steps.Step("start a change for the request", [
                 "a small edit that changes no behaviour, or a bug fix: workflows/quick.md",
-                "anything else: check.py <project> --new <name> --tier small|standard"], "workflows/propose.md")
-        print("\n".join(step.lines()))
-        return 0
+                'anything else: check.py <project> --new <name> --tier small|standard --title "<title>" --go'], "workflows/propose.md")
+        return out + drifted, step
     f, stats, ctx = evaluate(project, layout, problems, name, 2, run=False)
     ch, approved = ctx["ch"], (feat.get("spec") or {}).get("status") == "approved"
     tasks = tracing.parse_tasks(ch["tasks_text"])
     done = sum(1 for t in tasks.values() if t["done"])
-    print(f"{name} | {feat.get('tier', 'standard')} | " + ("no proposal yet" if ch["proposal"] is None else
-          f"proposal v{doc_version(ch['proposal'])} {'approved' if approved else 'draft'}") + f" | tasks {done}/{len(tasks)}")
+    out = [f"{name} | {feat.get('tier', 'standard')} | " + ("no proposal yet" if ch["proposal"] is None else
+           f"proposal v{doc_version(ch['proposal'])} {'approved' if approved else 'draft'}") + f" | tasks {done}/{len(tasks)}"]
     others = [n for n in unfinished if n != name]
     if others:
-        print(f"also unfinished: {', '.join(others)}")
-    if drift and not done:                      # once code is written, the change itself is what differs from the last archive
-        print(drifted)
+        out.append(f"also unfinished: {', '.join(others)}")
+    if not approved:                            # after that, the change itself is what differs from the last archive
+        out += drifted
     errors = [x for x in f.items if x["severity"] == "error"]
-    amend = [x for x in f.items if x["code"] == "SPEC012"]
     has_baseline = read_baseline(project, name, feat)[0] is not None or baseline_file(project, name).is_file()
     if ch["proposal"] is None:
-        first = [] if has_baseline else ["check.py <project> --baseline"]
-        step = steps.Step("clarify the request with the developer, then write the documents", first + [
-            f"write .tracespec/changes/{name}/ from the templates ({'one file: small_proposal.md' if feat.get('tier') == 'small' else 'proposal, delta spec, design, tasks'})",
-            "check.py <project> --next"], "workflows/propose.md")
-    elif errors:
+        return out, _to_propose(project, layout, name, feat, has_baseline)
+    if errors:
         shown = [f"{x['code']} [{x['owner']}] {x['message']}" for x in errors[:12]]
         more = [f"... and {len(errors) - 12} more (--gate 2 lists all)"] if len(errors) > 12 else []
-        step = steps.Step("fix what the check found in the documents ([developer]: ask them)", shown + more,
-                          "workflows/update.md" if approved else "workflows/propose.md")
-    elif not approved:
-        step = steps.Step("ask the developer for the approval", [
-            f"check.py <project> --show {name} --diff, and sum it up in the chat in plain words", "ask the one question: approve the proposal?",
-            'check.py <project> --approve change --by "<name>" --words "<their exact words>"'], "workflows/propose.md, step 4")
-    elif amend:
-        step = steps.Step("the approved documents were edited, but no rule or criterion changed", [
-            'check.py <project> --amend --note "what changed and why"'], "workflows/update.md")
-    else:
-        gaps = Findings()
-        overview.check_overview(project, layout, name, gaps.add)
-        step = steps.after_approval(project, layout, name, ch, ctx["ops"], has_baseline, state.get("checks") or [],
-                                    [x["message"] for x in gaps.items if x["severity"] == "error"])
-    print("\n".join(step.lines()))
+        return out, steps.Step("fix what the check found in the documents ([developer]: ask them)", [*shown, *more, "check.py <project> --go"],
+                               "workflows/update.md" if approved else "workflows/propose.md")
+    if not approved:
+        return out, _to_approve(name, feat, ctx, [x["message"] for x in f.items if x["severity"] == "warning"])
+    if any(x["code"] == "SPEC012" for x in f.items):
+        return out, steps.Step("the approved documents were edited, but no rule or criterion changed", [
+            'check.py <project> --amend --note "what changed and why" --go'], "workflows/update.md")
+    gaps = Findings()
+    overview.check_overview(project, layout, name, gaps.add)
+    return out, steps.after_approval(steps.Situation(
+        project, layout, name, feat, ch, ctx["ops"], has_baseline, state.get("checks") or [],
+        [x["message"] for x in gaps.items if x["severity"] == "error"], build_approved(project, layout, state, feat)))
+
+
+def _to_propose(project: Path, layout: dict, name: str, feat: dict, has_baseline: bool) -> steps.Step:
+    if not has_baseline and layout["testCmd"]:
+        return steps.Step("record the tests that exist before the change", auto=["--baseline"], read="workflows/discover.md", stuck=[
+            "the test command in .tracespec.json does not work: correct it with the developer"])
+    templates = Path(__file__).resolve().parent.parent / "templates"
+    caps, small = living.load_living(project), feat.get("tier") == "small"
+    names = ["small_proposal.md"] if small else ["proposal.md", "delta_spec.md", "design.md", "tasks.md"]
+    return steps.Step("clarify the request with the developer, then write the documents", [
+        "read the code around the request, and ask what neither it nor the request answers (2 or 3 questions per turn)",
+        f"write .tracespec/changes/{name}/" + ("proposal.md, one document," if small else " (proposal.md, specs/<capability>/spec.md, design.md, tasks.md)")
+        + f" from {templates.as_posix()}/: {', '.join(names)}", "check.py <project> --go",
+        *steps.brief(["living specs: " + (", ".join(f"{c} ({len(st['rules'])} rules)" for c, st in caps.items()) or "none yet")
+                      + (" in .tracespec/specs/<capability>/spec.md" if caps else ""),
+                      "next free IDs: " + ", ".join(f"{k}-{n}" for k, n in next_ids(project).items())])], "workflows/propose.md")
+
+
+def _to_approve(name: str, feat: dict, ctx: dict, unclear: list[str]) -> steps.Step:
+    ch, version = ctx["ch"], doc_version(ctx["ch"]["proposal"])
+    screen = summary.proposal(feat.get("title") or name, version, ch, ctx["caps"], affected_areas(ch["text"]), unclear)
+    return steps.Step("ask the developer for the approval", [
+        *(["make the sentences under 'Not clear yet' exact, or leave one as it is and let the developer see it"] if unclear else []),
+        "show them this, in their language:", *steps.brief(screen), f'ask the one question: "Approve the proposal v{version}?"',
+        'check.py <project> --approve change --by "<name>" --words "<their exact words>" --go'], "workflows/propose.md, step 4")
+
+
+def cmd_next(project, layout, problems, args) -> int:
+    """Print where the change stands and the one next step. Changes nothing."""
+    out, step = where(project, layout, problems, opt(args, "--change"))
+    print("\n".join(out + step.lines()))
     return 0
+
+
+def cmd_go(project, layout, problems, args) -> int:
+    """Do every step that needs no judgement, one after the other, and stop at the first one that does."""
+    change = opt(args, "--change")
+    which, ran = ["--change", change] if change else [], []
+    while True:
+        out, step = where(project, layout, problems, change)
+        if step.auto is None:
+            print("\n".join(out + step.lines()))
+            return 0
+        if step.auto in ran:                         # it ran, and the same step is still the next one: nobody can go on by themselves
+            print("\n".join(out + [f"STOPPED: {step.title}: check.py <project> {' '.join(step.auto)} did not pass (its output is above)"]
+                            + [f"  - {s}" for s in step.stuck] + ([f"  how: {step.read}"] if step.read else [])))
+            return 1
+        ran.append(step.auto)
+        print(f"> {' '.join(step.auto)}")
+        if dispatch(project, layout, problems, step.auto + which) == 0 and step.auto[0] == "--archive":
+            return 0                                 # the change is closed; the next one is another request
 
 
 def cmd_show(project, args) -> int:
@@ -1181,19 +1369,23 @@ def cmd_init(folder: Path) -> int:
     return 0
 
 
-def cmd_next_id(project, args) -> int:
-    prefix = opt(args, "--next-id")
-    if prefix not in ("FR", "NFR", "AC", "NG"):
-        print("--next-id FR | NFR | AC | NG")
-        return 2
+def next_ids(project: Path) -> dict[str, int]:
+    """The next free number of every project-wide ID: over the living specs and all changes in progress."""
     used = set(living.all_ids(living.load_living(project)))
     root = changes_dir(project)
     if root.is_dir():
         for d in root.iterdir():
             if d.is_dir() and d.name != "archive":
                 used |= {r["id"] for r in load_change(project, d.name)["rows"]}
-    nums = [int(i.split("-")[1]) for i in used if i.startswith(prefix + "-")]
-    print(f"{prefix}-{max(nums, default=0) + 1}")
+    return {k: max([int(i.split("-")[1]) for i in used if i.startswith(k + "-")], default=0) + 1 for k in ("FR", "NFR", "AC", "NG")}
+
+
+def cmd_next_id(project, args) -> int:
+    prefix = opt(args, "--next-id")
+    if prefix not in ("FR", "NFR", "AC", "NG"):
+        print("--next-id FR | NFR | AC | NG")
+        return 2
+    print(f"{prefix}-{next_ids(project)[prefix]}")
     return 0
 
 
@@ -1390,6 +1582,20 @@ def run(argv: list[str]) -> int:
         current.sync(project, layout)          # the live layer follows the working tree on every command
     except Exception:                                # a broken cache must never stop a command
         pass
+    if "--go" not in args:
+        return dispatch(project, layout, problems, args)
+    args.remove("--go")                              # after a command: do that first, then go on
+    change = opt(args, "--change")
+    if [a for a in args if a.startswith("--") and a != "--change"]:
+        rc = dispatch(project, layout, problems, args)
+        if rc:
+            return rc
+        change = change or opt(args, "--new")
+    return cmd_go(project, layout, problems, ["--change", change] if change else [])
+
+
+def dispatch(project: Path, layout: dict, problems: list[str], args: list[str]) -> int:
+    """Run one command on a project."""
     change = opt(args, "--change")
     if "--next" in args:
         return cmd_next(project, layout, problems, args)
@@ -1412,8 +1618,9 @@ def run(argv: list[str]) -> int:
         return cmd_audit(project, layout, problems, args)
     if "--strength" in args:
         return cmd_strength(project, layout, args)
-    if "--quick" in args:
-        return cmd_quick(project, layout, args)
+    for flag, fn in (("--quick", cmd_quick), ("--review", cmd_review), ("--settle", cmd_settle), ("--skip", cmd_skip), ("--checks", cmd_checks)):
+        if flag in args:
+            return fn(project, layout, args)
     if "--reconfirm" in args:
         return cmd_reconfirm(project, layout, args)
     if "--task-start" in args:
@@ -1445,6 +1652,9 @@ def run(argv: list[str]) -> int:
     rc = finish(project, f, stats, gate)
     if gate >= 3 and rc == 0:                   # for --next: this gate passed for these files
         current.note(project, f"{ctx['name']}:gate{min(gate, 4)}", steps.evidence(project, ctx["ch"]))
+        if gate == 3:                           # the reviewer looks at these first
+            ctx["feat"]["passedBefore"] = [x["message"].split(":")[0] for x in f.items if x["code"] == "TEST006"]
+            save_state(project, ctx["state"])
     if "--matrix" in args and ctx and ctx.get("model"):
         print(tracing.matrix(ctx["model"], ctx["feat"].get("title") or ctx["name"],
                              (ctx.get("approved") or {}).get("version") or "draft", ctx.get("run_info", "")))

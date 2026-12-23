@@ -414,7 +414,8 @@ def build(out: Path) -> None:
         check(proj, "--gate", "4")
         check(proj, "--overview")
         w(proj / "docs" / "features" / "add-cart.md", OVERVIEW_1)
-        check(proj, "--archive", "--ir-open", "0")
+        check(proj, "--review", "none")
+        check(proj, "--archive")
 
         # ---- change 2
         write_change(proj, "add-discount", PROPOSAL_2, DESIGN_2, DELTA_2, TASKS_2)
@@ -438,7 +439,8 @@ def build(out: Path) -> None:
         check(proj, "--gate", "4")
         check(proj, "--overview")
         w(proj / "docs" / "features" / "add-discount.md", OVERVIEW_2)
-        check(proj, "--archive", "--ir-open", "0")
+        check(proj, "--review", "none")
+        check(proj, "--archive")
         check(proj, "--audit")                                          # a full audit, with a fresh test run
         w(proj / "README.md", README_EXAMPLE)
 

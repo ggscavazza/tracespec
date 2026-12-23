@@ -254,9 +254,22 @@ class GuardTests(unittest.TestCase):
         from test_basics import guard, make_project
         with tempfile.TemporaryDirectory() as tmp:
             root = make_project(tmp, layout={"tests": ["tests/**"], "code": ["src/**"]})
-            self.assertEqual(guard(root, "coder", "Glob", pattern="../tests/*.py", path=str(root / "docs")), "deny")
-            self.assertEqual(guard(root, "coder", "Glob", pattern="/etc/*", path=str(root / "docs")), "deny")
+            self.assertEqual(guard(root, "coder", "Grep", pattern="x", glob="../tests/*.py", path=str(root / "docs")), "deny")
+            self.assertEqual(guard(root, "coder", "Grep", pattern="x", glob="/etc/*", path=str(root / "docs")), "deny")
             self.assertEqual(guard(root, "coder", "Grep", pattern="a..b", path=str(root / "docs")), "allow")   # text, not a path
+
+    def test_wildcards_in_a_command_are_looked_up(self):
+        from test_basics import guard, make_project
+        with tempfile.TemporaryDirectory() as tmp:
+            root = make_project(tmp, layout={"tests": ["**/test_*.py"], "code": ["shop/**"]})
+            for name in ("shop/cart.py", "shop/test_cart.py", "docs/a.md"):
+                (root / name).parent.mkdir(exist_ok=True)
+                (root / name).write_text("x")
+            self.assertEqual(guard(root, "coder", "Bash", command="cat shop/*.py"), "deny")
+            self.assertEqual(guard(root, "coder", "Bash", command="cat shop/c*.py"), "allow")
+            self.assertEqual(guard(root, "coder", "Bash", command="cat docs/*.md"), "allow")
+            (root / "test_dir.py").mkdir()                     # a folder is listed, not read
+            self.assertEqual(guard(root, "coder", "Bash", command="ls *"), "allow")
 
     def test_a_malformed_event_is_refused_not_waved_through(self):
         for stdin in ("not json", '{"tool_name": "Bash", "tool_input": ["x"]}', "[1]"):

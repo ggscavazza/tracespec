@@ -21,7 +21,8 @@ trace down to functions, and an audit for drift after shipping.**
 
 - The checker proves each criterion has a passing test and that the chain is intact. It cannot prove the criteria are the right ones.
 - A weak test with the right name passes the gates. `--strength` finds many of them by breaking the code on purpose, but only for
-  Python, only with small breaks, and as a warning. For other languages the independent review is the only guard.
+  Python and only with small breaks. For other languages the independent review is the only guard.
+- Whether a sentence is clear cannot be computed. The tool finds a list of vague English words and limits without a criterion, no more.
 - In the quick lane one agent writes the test and the fix. The tool proves that the test failed before and passes now, not that it asks
   for the right thing. When all tests pass but are too weak to notice a slip in the code you edited, the tool warns and does not refuse.
 - It is not cheap. Several agents and documents per change use several times the tokens and time of asking Claude Code directly. For a small,

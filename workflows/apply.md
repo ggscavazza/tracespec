@@ -1,40 +1,24 @@
 # apply: tests first, then code, task by task
 
-**Command:** `/tracespec apply [change]`. **Writes:** tests (test agent), code (coder agent), `tasks.md` ticks (the tool). **Stops for:** nothing, unless a spec gap needs a decision.
+**Command:** `/tracespec apply [change]`. **Writes:** tests (test writer), code (coder), ticks and logs (the tool). **Stops for:** nothing, unless the documents leave something open.
 
-Goal: tests written from the approved documents by an agent that never sees the code, seen failing for the right reason, then code written by another agent that never sees the tests, until every criterion passes, in the project's own style, with the existing tests still passing.
+`check.py <project> --go` names every hand-over, in order: the tasks that no criterion depends on (usually T-1, the interfaces as stubs), the tests, then the code. You start the agent it names with the brief it prints, wait, and run `--go` again. A fresh session is a good place to start.
 
-**Tests and code are written by different agents, and neither sees the other's work.** The test writer reads the change's documents, the living specs and the existing tests; the coder reads the same documents and the code. A passing test then means the code does what the specs say, not what the test's author expected. Hooks enforce it. Tests run only through `tools/results.py`, which reports test names, spec IDs and pass or fail, never test or code text.
+**Why two agents:** the test writer sees the documents and the existing tests, the coder the documents and the code. A passing test then means that the code does what the documents say, not what one author expected. Hooks enforce it. Both run the tests only through `results.py`, which shows names, IDs and one line of reason.
 
-A fresh session is a good place to start apply: `check.py --next` finds the place in any session.
+## Tests
+- The brief lists the criteria to write, change and delete tests for. When the test writer is back, `--go` runs gate 3: every criterion has a test in the run, a changed criterion has a test that fails now, no new test is without a criterion.
+- Read the reasons in the test writer's report: a test must fail because behaviour or an interface is missing. A typo, a failing import in the test or a crash in its setup goes back to the test writer.
+- A new criterion whose test passes already (TEST006) does not stop you. The reviewer is told to look at it first.
+- Tell the developer in one or two lines how many tests there are and that they fail as they should. Do not wait.
 
-## Start
-1. **Drift** that `--next` shows in a capability this change touches is settled first ([audit.md](audit.md)); drift elsewhere is reported, not blocking.
-2. **The proposal must be approved.** No test and no feature code exists before that. DELTA010 means another change was archived first: re-read the living row, update the delta, approve again ([update.md](update.md)).
-3. **Make sure the two agents are installed** (once per computer): if `tracespec-test-writer` and `tracespec-coder` are not among the agents you can start, tell the developer to run `python install.py` from the TraceSpec repository (it writes both agents to `~/.claude/agents/` with the right paths). Agents load when a session starts: after installing, tell the developer to start a new session and run `/tracespec apply` again. Never write the tests and the code in one context; that needs a skipped-check line in the review log.
-
-## A. Skeleton and tests
-1. **T-1, the skeleton.** `check.py <project root> --task-start T-1` (it notes the hash of every code symbol, so the tool can tell later which symbols the task touched), then start `tracespec-coder` with T-1: it creates the interfaces of design.md as stubs that do nothing useful, so tests fail on behaviour, not on a missing import. Then `--task-done T-1`. If an interface cannot exist as a stub, say so in tasks.md; a test may then fail with "cannot load" naming that interface, which is a right reason.
-2. **Tests, for every ADDED or MODIFIED criterion.** Start `tracespec-test-writer` with the project's absolute path, the change name and the criteria (IDs only, never code). It writes the tests and shows with `results.py` that they fail. Its rules for changes:
-   - ADDED criterion: a new test whose name carries the AC number.
-   - **MODIFIED criterion: update an existing test to the new behaviour**, so it fails before the code changes. A test that still passes proves nothing; the tool rejects it (TEST007).
-   - **REMOVED criterion: delete its tests.** A test that names a removed criterion is an error.
-   - Criteria the delta does not name keep their tests untouched.
-3. **Check**, from the `results.py` lines only: each new or updated test fails with a reason that names missing behaviour or a missing interface (a failing import in the test, a typo or a crash in its setup is not a right reason; send it back).
-4. **Run the gate:** `check.py <project root> --gate 3`. It runs the tests and decides whether every criterion has a test that counts. TEST006 (a new test already passes): the test writer must explain or fix it. Test problems go back to the test writer with the finding; spec problems are handled in [update.md](update.md). **Never judge coverage yourself.**
-5. Tell the developer in two or three lines: the matrix summary (every criterion has a test, none passing yet), the number of tests, that the existing tests still pass. Do not wait; go on.
-
-## B. Code, task by task
-For each task `--next` names:
-1. `check.py <project root> --task-start T-n`.
-2. Run the [build loop](build-loop.md) for this project and T-n. It dispatches the hooked `tracespec-coder`, compares test evidence, and limits coding attempts to three per task across sessions unless the developer extends the budget. Its log is `.tracespec/changes/<change>/build_loop.md`. What you pass to the coder is the project path, the change, the task, the spec IDs and `results.py` summaries. **Never paste test code** into its prompt and never describe how a test checks something; point to the criterion.
-3. `check.py <project root> --task-done T-n`. It ticks the box only when every criterion the task serves has a passing test, and writes the **symbols** the task touched (functions, methods, classes that are new or changed) and their files onto the task line. Archive turns those into code links, so a later edit to an unrelated function in the same file does not flag this task's rules. Then run the project's other `checks` (lint, types, build) and the full suite with `results.py`: nothing that passed before fails.
+## Code
+- One task at a time. The tool logs the attempt before the coder starts, runs the tests when it is back, ticks the task only when its criteria pass and nothing else broke, and records the functions it touched: they become the links from rule to code.
+- **At most three attempts per task, over all sessions.** For the second and third you say in one line what it does differently (`--task-start T-n --note "..." --go`), from the criterion and the reason of the failure. Do not repeat an unchanged attempt. Only the developer can allow a fourth.
 
 ## When something is wrong
-- **One agent says the other is wrong.** The coder believes a test contradicts the spec, or the tester finds the spec silent. Neither changes the other's work. Read the criterion both cite: if the test does not match it, the test writer fixes the test, given the criterion text, not the code; if the code does not match it, the coder fixes the code; if the spec does not say, it is a spec gap.
-- **A spec gap, or the spec cannot be built as written: stop.** Do not improvise. If behaviour the developer cares about is affected, ask them. Either way change the documents as [update.md](update.md) says, then tell the agents which version counts. Collect small gaps into one change where you can.
-- **A new wish** is not built now. Write it in the review log as a follow-up, unless the developer says the change cannot ship without it; then it is a spec change.
-- **Do not commit or push.**
-
-## End
-When every task is checked, `check.py <project root> --gate 4` decides: every criterion passes, nothing fails except `knownFailing`, no task is open, and no file changed since the approval, committed or not, outside the change's "Affected areas" (revert it, or add the path to design.md as an amendment). Then go on to [verify.md](verify.md).
+- **The coder says a test contradicts the criterion**, or the test writer finds the documents silent. Neither changes the other's work. Read the criterion both cite. If the test does not match it, the test writer corrects the test, given the criterion, not the code; if the code does not match it, the coder corrects the code. Then `--go`: a corrected test costs no attempt.
+- **The documents do not say, or cannot be built as written: stop.** Ask the developer when it touches behaviour they care about, change the documents ([update.md](update.md)), and collect small gaps into one change.
+- **Attempts used up, or the same failure again with nothing new:** tell the developer which criteria fail and what was tried.
+- **A tool or a dependency is missing:** say what is missing. More attempts cannot fix it.
+- **A new wish** is not built now, unless the change cannot ship without it; then it changes the documents. Otherwise name it in your report.

@@ -2,9 +2,8 @@
 
 > One checkbox line per task, small enough to test and finish in one go, in dependency order. Name what it serves
 > (FR, NFR, AC, D) and what it needs (T-n) in the brackets. Every ADDED or MODIFIED criterion and every D is named by a
-> task. `check.py --task-done T-n` ticks the box (only when the criteria it serves pass) and records its files.
-> A new session resumes at the first unchecked task. Run `--task-start T-n` before a task: `--task-done` then adds `files:` and `symbols:` to the line
-> (the code symbols the task touched), which become the code links in the trace store.
+> task. The tool ticks a box when the criteria it serves pass, and adds `files:` and `symbols:` to the line (the code the task touched):
+> they become the code links in the trace store. Leave out the skeleton when the tests call nothing that does not exist yet.
 
 ## 1. Skeleton
 
@@ -13,10 +12,3 @@
 ## 2. Behaviour
 
 - [ ] T-2 <<first behaviour>> (serves FR-<<n>>, AC-<<n>>, needs T-1)
-
-## First-run record
-
-For the quality numbers: did each criterion's test pass the first time it ran against real code?
-
-| AC | Failed first (right reason) | Passed on the first real run |
-|---|---|---|

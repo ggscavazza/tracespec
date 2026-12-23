@@ -57,6 +57,12 @@ def guard(root: Path, role: str, tool: str, **tool_input):
     return "deny" if '"deny"' in p.stdout else "allow"
 
 
+def put(root: Path, *names: str) -> None:
+    for name in names:
+        (root / name).parent.mkdir(parents=True, exist_ok=True)
+        (root / name).write_text("x\n")
+
+
 class GuardTests(unittest.TestCase):
     def test_powershell(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -89,6 +95,7 @@ class GuardTests(unittest.TestCase):
     def test_search_and_shell(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = make_project(tmp, layout={"tests": ["tests/**"], "code": ["src/**"]})
+            put(root, "tests/t.py", "src/a.py", "docs/a.md")
             self.assertEqual(guard(root, "coder", "Grep", pattern="x"), "deny")
             self.assertEqual(guard(root, "coder", "Grep", pattern="x", path=str(root / "src")), "allow")
             self.assertEqual(guard(root, "coder", "Grep", pattern="x", path=str(root / "tests")), "deny")
@@ -99,9 +106,45 @@ class GuardTests(unittest.TestCase):
             self.assertEqual(guard(root, "coder", "Bash", command="grep -r foo ."), "deny")
             self.assertEqual(guard(root, "coder", "Bash", command=f'python "{HERE}/results.py" "{root}"'), "allow")
 
-    def test_colocated_tests_disable_search(self):
+    def test_a_search_is_refused_only_when_it_would_read_a_hidden_file(self):
+        with tempfile.TemporaryDirectory() as tmp:               # the layout --init finds in a Python project: no folder says it all
+            root = make_project(tmp, layout={"tests": ["tests/**", "**/test_*.py"], "code": ["**/*.py"]})
+            log = ".tracespec/changes/add/review_log.md"
+            put(root, "shop/cart.py", "shop/money.py", "lib/a.py", "lib/test_a.py", "tests/helpers.py", "README.md", ".tracespec/specs/cap/spec.md", log)
+            for role, verdict, args in (
+                    ("coder", "allow", {"path": "shop"}), ("coder", "allow", {"path": "shop/cart.py"}), ("coder", "deny", {"path": "lib"}),
+                    ("coder", "allow", {"path": "lib", "glob": "!test_*.py"}), ("coder", "deny", {"path": "lib", "glob": "!test_*.py *.py"}),
+                    ("coder", "allow", {"path": "lib/a.py"}), ("coder", "deny", {"path": "lib/test_a.py"}), ("coder", "deny", {}),
+                    ("coder", "allow", {"glob": "*.{md,txt}", "path": ".tracespec/specs"}), ("coder", "deny", {"glob": "lib/*.py"}),
+                    ("coder", "allow", {"path": "shop", "pattern": "tests"}),                   # a word to look for, not a folder
+                    ("tester", "allow", {"path": "tests"}), ("tester", "deny", {"path": "shop"}), ("tester", "deny", {"path": "shop/cart.py"}),
+                    ("tester", "allow", {"glob": "README.*"}), ("tester", "allow", {"path": ".tracespec/specs"}),
+                    ("tester", "deny", {"path": ".tracespec"}), ("tester", "allow", {"path": ".tracespec", "glob": "!review_log.md"})):
+                args = {"pattern": "x", **args, **({"path": str(root / args["path"])} if "path" in args else {})}
+                self.assertEqual(guard(root, role, "Grep", **args), verdict, (role, args))
+            for role in ("coder", "tester"):
+                self.assertEqual(guard(root, role, "Glob", pattern="**/*"), "allow")            # names, not contents
+                self.assertEqual(guard(root, role, "Read", file_path=str(root / log)), "deny")  # it quotes the other one's work
+                self.assertEqual(guard(root, role, "Bash", command=f"cat {log}"), "deny")
+
+    def test_the_reviewer_reads_everything_and_changes_nothing(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = make_project(tmp, layout={"tests": ["tests/**"], "code": ["src/**"]})
+            put(root, "tests/t.py", "src/a.py")
+            for tool, args in (("Read", {"file_path": str(root / "tests/t.py")}), ("Grep", {"pattern": "x"}), ("Bash", {"command": "git diff"}),
+                               ("Bash", {"command": 'python check.py . --review "src/a.py:3: a > b is wrong"'}), ("PowerShell", {"command": "cat src/a.py"}),
+                               ("Bash", {"command": "python check.py . --trace src/a.py"}), ("Bash", {"command": "echo x > /tmp/notes"})):
+                self.assertEqual(guard(root, "reviewer", tool, **args), "allow", args)
+            for tool, args in (("Edit", {"file_path": str(root / "src/a.py")}), ("Write", {"file_path": str(root / "notes.md")}),
+                               ("Bash", {"command": "git checkout -- ."}), ("Bash", {"command": "git stash"}), ("Bash", {"command": "sed -i s/a/b/ src/a.py"}),
+                               ("Bash", {"command": "python check.py . --settle IR-1 --as fixed --note x"}), ("PowerShell", {"command": "Set-Content a.md x"}),
+                               ("Bash", {"command": "python check.py . --approve change --by Kim --words yes"}), ("Bash", {"command": "python check.py . --go"})):
+                self.assertEqual(guard(root, "reviewer", tool, **args), "deny", args)
+
+    def test_colocated_tests(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = make_project(tmp, layout={"tests": ["**/*.test.ts"], "code": ["src/**"]})
+            put(root, "src/a.ts", "src/a.test.ts")
             self.assertEqual(guard(root, "coder", "Grep", pattern="x", path=str(root / "src")), "deny")
             self.assertEqual(guard(root, "coder", "Read", file_path=str(root / "src" / "a.test.ts")), "deny")
             self.assertEqual(guard(root, "coder", "Read", file_path=str(root / "src" / "a.ts")), "allow")

@@ -170,7 +170,7 @@ class TaskSymbolTests(unittest.TestCase):
             (env.root / "shop" / "cart.py").unlink()
             env.add_change("add-cart", DELTA_1, TASKS_OPEN)
             self.assertEqual(env.approve()[0], 0)
-            self.assertIn("0 code symbols", env.run("--task-start", "T-1")[1])
+            self.assertEqual(env.run("--task-start", "T-1"), (0, "T-1 started (attempt 1)\n"))
             (env.root / "shop" / "cart.py").write_text("def total(items):\n    return 0\n")
             rc, out = env.run("--task-done", "T-1")
             self.assertEqual(rc, 0, out)

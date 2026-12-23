@@ -243,9 +243,9 @@ def classify(rel: str | None, layout: dict) -> str:
     return "other"
 
 
-def walk_files(project: Path):
-    """Relative posix paths of the project's files, without build and tool folders."""
-    for root, dirs, files in os.walk(project):
+def walk_files(project: Path, below: str = ""):
+    """Relative posix paths of the project's files (or of those in one of its folders), without build and tool folders."""
+    for root, dirs, files in os.walk(project / below if below not in ("", ".") else project):
         top = Path(root) == project
         dirs[:] = [d for d in dirs if d not in SKIP_DIRS and not (top and d in ROOT_SKIP_DIRS)]
         for f in files:

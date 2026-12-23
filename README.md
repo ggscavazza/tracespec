@@ -25,11 +25,15 @@
 You describe a change. TraceSpec turns it into numbered rules and acceptance criteria, asks for your approval once, and has the tests and the
 code written by separate agents. A checker, not a model, decides whether the work is complete.
 
-- **Tests and code that cannot copy each other.** Two agents work from the same criteria, and a hook keeps each from seeing the other's files.
-- **Coverage you can check.** Every criterion needs a passing test and every new test needs a criterion, judged from files and a real test run.
-- **Tests that are tested.** For Python, it breaks the new code on purpose and shows which breaks no test noticed.
-- **An answer to "why does this line exist?"** Ask about any line, test or ticket, and see the rule and the question behind it.
-- **Drift that shows.** An audit names the rules to look at again when code, tests or specs change outside the process.
+## What it optimises for
+
+| Goal | How |
+|---|---|
+| **Light weight** | A skill and a few Python files: no dependencies and no server. A small change is one document, a bug fix or a refactor needs none. |
+| **Less ambiguity** | Rules and criteria have numbers and real values, and vague words and untested limits are named before you approve. One agent writes the tests and another the code, neither sees the other's files, so a sentence that can be read in two ways tends to show up as a failing test. |
+| **More traceability** | Ask why a line, a test or a ticket exists and see the rule and the question behind it. Attempts, findings and decisions are recorded by the tool. An audit names the rules to look at again when code, tests or specs change outside the process. |
+| **More control** | You approve once, before anything is built. Coverage is judged from files and real test runs, never by a model, and for Python the new code is broken on purpose to test the tests. Only you can skip a check or put a finding off, and it stays on record with your words. |
+| **Less friction** | One command does every step that needs no judgement and stops at the first one that does. You answer questions and approve; you never fill in a form or keep a log. |
 
 It works on existing projects in any language whose test runner can write JUnit XML. Python needs nothing extra; see
 [which languages work how well](docs/faq.md).
@@ -67,7 +71,7 @@ flowchart LR
   B --> C{"You approve"}
   C --> D["Agent A writes tests<br/>they must fail"]
   D --> E["Agent B writes code<br/>they must pass"]
-  E --> F["Checks and<br/>independent review"]
+  E --> F["Agent C reviews<br/>findings are settled"]
   F --> G["Living specs<br/>and trace"]
   G -.->|"audit finds drift"| A
 ```

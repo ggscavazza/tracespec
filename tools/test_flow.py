@@ -483,11 +483,14 @@ class ArchiveTests(unittest.TestCase):
             env = Env(tmp)
             env.add_change("add-cart", DELTA_1, TASKS_OPEN)
             self.assertEqual(env.approve()[0], 0)
-            self.assertEqual(env.run("--archive")[0], 2)                                  # needs --ir-open
+            self.assertEqual(env.run("--archive", "--ir-open")[0], 2)                     # a count without a number
             rc, out = env.run("--archive", "--ir-open", "0")
             self.assertEqual(rc, 1)
             self.assertIn("TASK004", out)                                                 # tasks not ticked
             env.tasks_file("add-cart").write_text(TASKS_DONE_1)
+            rc, out = env.run("--archive")
+            self.assertEqual(rc, 1)
+            self.assertIn("no independent review is recorded", out)
             rc, out = env.run("--archive", "--ir-open", "2")
             self.assertEqual(rc, 1)
             self.assertIn("still open", out)

@@ -43,12 +43,15 @@ New and modified criteria need a test that **fails first**, for the right reason
 typo in the test). A *modified* criterion whose existing test still passes is rejected: that test checks the old behaviour. A removed
 criterion's tests must be deleted.
 
-## Two agents, who never see each other's work
+## Two agents, who never see each other's work, and a third who sees both
 
 `tracespec-test-writer` reads the documents and the existing tests, never the code. `tracespec-coder` reads the documents and the
 code, never the tests. A hook (`guard.py`) enforces both, and keeps both from writing the protected paths. Tests run only through
 `results.py`, which prints test names, criterion numbers and pass or fail, never test or code text. So when a test passes, the code
-does what the **documents** say, not what the test's author expected the code to do. A third, fresh agent reviews at the end.
+does what the **documents** say, not what the test's author expected the code to do.
+
+`tracespec-reviewer` comes last, with fresh eyes. It can read everything and change nothing, and it records its findings itself. Each one
+is settled with a reason: *fixed* (the tool refuses that when nothing changed), *not a problem*, or *follow-up*, which only you can decide.
 
 ## What the tool decides
 

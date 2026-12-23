@@ -19,8 +19,8 @@ cd tracespec
 python install.py
 ```
 
-This copies the skill to `~/.claude/skills/tracespec` and writes the two agents (`tracespec-test-writer`, `tracespec-coder`) to
-`~/.claude/agents/` with the right hook path. **Restart Claude Code**: skills and agents are read when a session starts. To update,
+This copies the skill to `~/.claude/skills/tracespec` and writes the agents (`tracespec-test-writer`, `tracespec-coder`, `tracespec-reviewer`)
+to `~/.claude/agents/` with the right hook path. **Restart Claude Code**: skills and agents are read when a session starts. To update,
 pull and run `python install.py` again.
 
 ## Check your setup
@@ -57,16 +57,17 @@ The agent skips questions your code already answers.
 added, modified or removed), a design, and a task list. It runs the checks and fixes its own errors before showing you anything.
 
 **4. Your one approval.** You get a short summary in the chat, not the files: the goal, each rule with its criterion, the
-assumptions you are accepting, and the files that will change. Answer "Yes, approve" or ask for changes. **This is the only approval
-you give.**
+assumptions you are accepting, and the files that will change. It also names what is not clear yet: a word that can be read in two ways, or
+a limit that no criterion tests. Answer "Yes, approve" or ask for changes. **This is the only approval you give.**
 
 **5. Apply.** One agent writes tests that must fail first (and the tool checks that they do, for the right reason). A different agent,
 which cannot see those tests, writes the code, one task at a time. After each task the tool ticks the box only when the criteria it
-serves pass. You can leave: a new session resumes at the first unchecked task.
+serves pass and nothing else broke. You can leave: a new session goes on where this one stopped.
 `check.py . --next` shows where it stands at any time.
 
-**6. Verify and archive.** The tool breaks the new code on purpose to see whether the tests notice, and a fresh agent reviews the work against the documents. Then the tool merges the delta into the living spec,
-writes the trace baseline and a ledger line, and moves the change to the archive. You get one closing report and one file worth
+**6. Verify and archive.** The tool breaks the new code on purpose to see whether the tests notice, and a third agent, which can read
+everything and change nothing, reviews the work against the documents. Every finding is settled or, if you say so, put off. Then the tool
+merges the delta into the living spec, writes the trace baseline and a ledger line, and moves the change to the archive. You get one closing report and one file worth
 reading: `docs/features/<change>.md`.
 
 You then read the diff, commit, and open your pull request. TraceSpec never commits or pushes.

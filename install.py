@@ -6,7 +6,7 @@
     python install.py --skills-dir S --agents-dir A
 
 The skill is copied (SKILL.md, process.md, reference.md, VERSION and the workflows, templates and tools folders are replaced, so an update
-leaves no stale files). If this repository is already cloned to <skills dir>/tracespec, nothing is copied and only the two agents are
+leaves no stale files). If this repository is already cloned to <skills dir>/tracespec, nothing is copied and only the agents are
 written. The agent files in templates/agents contain a {skill_dir} placeholder for the hook; it is replaced by the real path.
 Standard library only. Restart Claude Code afterwards: skills and agents are read when a session starts.
 """

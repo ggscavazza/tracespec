@@ -5,11 +5,13 @@ import contextlib
 import importlib.util
 import io
 import json
+import os
 import shutil
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 BENCH = Path(__file__).resolve().parent.parent / "bench"
 
@@ -91,6 +93,16 @@ class BenchTests(unittest.TestCase):
         r = self.session("plain", "import json\nprint(json.dumps({'subtype': 'error_max_budget_usd', 'is_error': True}))\n")
         self.assertEqual(r["problem"], "error_max_budget_usd")
         self.assertIn("Sessions that did not end normally", self.run_py.report([r]))
+
+    def test_the_agents_may_start_their_own_python(self):
+        (self.dir / "agents").mkdir()
+        (self.dir / "agents/tracespec-coder.md").write_text('hooks:\n          command: "C:/Py 3/python.exe"\n')
+        with mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": str(self.dir)}):
+            self.assertIn('PowerShell(& "C:/Py 3/python.exe" *)', self.run_py.allowed("tracespec"))
+            self.assertIn("Skill", self.run_py.allowed("tracespec"))
+        self.assertFalse([t for t in self.run_py.allowed("plain") if "&" in t or t == "Skill"])
+        with mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": str(self.dir / "none")}):
+            self.assertEqual(self.run_py.agent_python(), Path(sys.executable).as_posix())
 
     def test_nothing_starts_without_yes(self):
         called = []

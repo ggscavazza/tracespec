@@ -18,7 +18,8 @@ Discovery writes this file; you can edit it. It tells the tools which paths are 
     "refPattern": "",
     "refRequired": false
   },
-  "checks": [ { "name": "lint", "cmd": "ruff check ." } ]
+  "checks": [ { "name": "lint", "cmd": "ruff check ." } ],
+  "approveBuild": false
 }
 ```
 
@@ -26,7 +27,7 @@ Discovery writes this file; you can edit it. It tells the tools which paths are 
 |---|---|
 | `tests` | Globs of test files. Hidden from the coder; the only place the test writer may write. |
 | `code` | Globs of code. Hidden from the test writer. A path in both lists counts as a test. |
-| `protected` | Neither agent may write here. Both may read. |
+| `protected` | Neither build agent may write here. Both may read, except the review log of a change, which quotes tests and code. |
 | `testCmd` | The command (an argument list) that runs the whole suite and writes JUnit XML. |
 | `testEnv` | Extra environment variables for `testCmd`. |
 | `junit` | The JUnit file or glob that `testCmd` writes, relative to the project. |
@@ -34,7 +35,8 @@ Discovery writes this file; you can edit it. It tells the tools which paths are 
 | `strength` | `false` switches the strength check off. Do that when your tests touch a real database or service, because it runs them many times against code that is broken on purpose. Default `true`. |
 | `overviewDir` | Where the one-file-per-change developer overview goes. |
 | `refPattern`, `refRequired` | Optional rules for external references (below). |
-| `checks` | Other commands (lint, types, build) the agent runs after each task. The tool does not run these itself. |
+| `checks` | Other commands (lint, types, build). The tool runs them in the project folder when the last task is done; exit 0 passes. A text goes through the shell, a list starts the program directly. |
+| `approveBuild` | `true` keeps a finished change open until somebody approved exactly the code that was built. Default `false`: you approve the proposal, and the checks decide about the build. |
 
 Globs use `*` inside a folder and `**` across folders; a plain folder name means everything below it.
 
@@ -69,8 +71,8 @@ A code link points at a symbol and a hash of its text. Resolvers, best first:
 3. **Anything else: regions.** Indentation blocks named by their first line. Approximate, but much tighter than a whole file.
 
 A comment inside a function is part of that function's text. Calls between functions are not traced (see the [roadmap](roadmap.md)).
-If your project keeps test files next to code files (`foo.ts` and `foo.test.ts`), the build agents cannot search, because no search can
-leave the hidden files out; they read files by name.
+If your project keeps test files next to code files (`foo.ts` and `foo.test.ts`), the build agents leave the hidden ones out of a search by
+name (`glob="!*.test.ts"`). A search that would read a hidden file is refused; listing file names is always allowed.
 
 ## External references
 

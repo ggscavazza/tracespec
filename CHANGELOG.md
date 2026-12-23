@@ -6,6 +6,39 @@ format of what TraceSpec writes into a project; the notes say so when they do.
 
 ## [Unreleased]
 
+One command now does everything that needs no judgement, and the tool keeps the records. The same small change takes the agent 7 commands
+instead of 21, and the text it loads for one is a third shorter.
+
+**To update:** `git pull`, run `python install.py` again (it adds a third agent) and restart Claude Code. A change that is in progress can go on.
+
+### Added
+
+- **`check.py --go`** runs every next step that needs no judgement (baseline, gates, task bookkeeping, checks, test strength, archive) and stops
+  at the first one that does, with a ready brief for the agent or the question for the developer. It also goes on after another command:
+  `--approve change ... --go`. `--next` still only looks.
+- **The tool writes the records.** `--task-start` logs each coding attempt before it starts and `--task-done` its result; a second attempt has to
+  say what it does differently, and only the developer can allow a fourth. `--review` records findings and `--settle` their outcome: "fixed" is
+  refused when neither the code nor the tests changed, and putting a finding off takes the developer's name and words. `--skip` records a
+  check that the developer decided to go on without. A break that no test noticed is a finding too, and the archive waits for its outcome.
+- **An agent for the review, `tracespec-reviewer`.** It can read everything and change nothing, and it records its findings itself, so nobody
+  in between can leave one out. It looks first at criteria whose tests passed before the code was written.
+- **Unclear sentences are named before the approval:** words that two readers can take in two ways (`SPEC016`, English only), and a limit such as
+  "over 100" without a criterion at exactly 100 (`SPEC017`). Both are warnings.
+- The summary for the approval and the closing report are put together by the tool from the files. The report suggests a line for the commit
+  message that ties the commit to the change and its rules.
+- `--checks` runs the project's own `checks` (lint, types, build); `--go` does it when the last task is done. Before, the agent ran them.
+- `"approveBuild": true` in `.tracespec.json` keeps a finished change open until somebody approved exactly the code that was built.
+
+### Changed
+
+- `--archive` counts the open findings itself and refuses when no review is recorded. `--ir-open N` is not needed any more and still works.
+- `--task-done` also refuses when the task broke a test that is not about a later task, and prints why each test fails.
+- **The guard refuses less and hides one file more.** The build agents may list file names everywhere and search wherever the search would not read
+  a hidden file; before, a layout such as `**/*.py` switched searching off. Wildcards in a shell command are looked up. The review log is
+  hidden from both, because it quotes tests and code.
+- A project-wide `DRIFT` is no longer shown for the files a change in progress has edited itself.
+- `workflows/build-loop.md` and `templates/review_log.md` are gone; the tool does what they described.
+
 ## [0.2.0] - 2026-12-23
 
 TraceSpec now tells the agent the next step, tests the tests, and has a short way for bug fixes and refactors. The guard that keeps the tests and

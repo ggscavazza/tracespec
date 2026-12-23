@@ -1,4 +1,4 @@
-"""Tests of --new and --next: a whole change, driven only by what --next says, and the side roads.
+"""Tests of --new, --next and the single commands of a change: the side roads. test_go.py drives whole changes with --go.
 Run: python -m unittest test_next   (from the tools folder)"""
 import re
 import sys
@@ -8,7 +8,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import current  # noqa: E402
-import steps  # noqa: E402
+import records  # noqa: E402
+import strength  # noqa: E402
 import test_flow  # noqa: E402
 import test_kit  # noqa: E402
 
@@ -83,8 +84,9 @@ class NextTests(unittest.TestCase):
         self.expect("ask the developer for the approval")
         self.assertEqual(env.approve()[0], 0)
 
-        self.expect("T-1, before any test")
+        self.assertIn("--task-start T-1", self.expect("T-1: Skeleton"))
         self.ok("--task-start", "T-1")
+        self.expect("T-1: Skeleton (serves D-1): attempt 1 of 3")
         self.ok("--task-done", "T-1")
         out = self.expect("new tests for AC-3; change the tests of AC-1 to the new behaviour; delete the tests of AC-2")
         self.assertIn("tasks 1/2", out)
@@ -93,8 +95,9 @@ class NextTests(unittest.TestCase):
         self.ok("--gate", "3")
         self.assertIn("--task-start T-2", self.expect("T-2: Discount"))
         self.ok("--task-start", "T-2")
-        out = self.expect("T-2 (started already)")
-        self.assertIn("coding attempt 1 of 3", out)
+        out = self.expect("attempt 1 of 3")
+        self.assertIn("start the agent tracespec-coder", out)
+        self.assertIn("AC-1 fail, AC-3 fail", out)
         self.assertNotIn("--task-start", out)
         env.write("tests/test_cart.py", TESTS_2)
         env.write("shop/cart.py", "def total(items):\n    result = sum(items)\n    return result * 0.8 if result > 100 else result\n")
@@ -104,16 +107,19 @@ class NextTests(unittest.TestCase):
         self.ok("--gate", "4")
         self.expect("would the tests notice wrong code?")
         self.ok("--strength")
+        self.expect("settle ST-1: no test notices when this code breaks")
+        self.ok("--settle", "ST-1", "--as", "not-a-problem", "--note", "nobody pays 100.5")
+        self.expect("start the developer overview")
+        self.ok("--overview")
         self.expect("the independent review")
-        log = d / "review_log.md"
-        head = log.read_text() + "\n## Independent review\n\n| ID | Finding | Outcome | Why |\n|---|---|---|---|\n"
-        log.write_text(head + "| IR-1 | Slow | | |\n| IR-2 | Odd name | not a problem | style |\n")
+        self.ok("--review", "Slow", "Odd name")
+        self.ok("--settle", "IR-2", "--as", "not-a-problem", "--note", "style")
         self.assertNotIn("IR-2", self.expect("settle IR-1"))
-        log.write_text(head + "| IR-1 | Slow | fixed | T-3 |\n")
-        self.expect("the developer overview docs/features/add-discount.md")
+        self.ok("--settle", "IR-1", "--as", "not-a-problem", "--note", "10 items at most")
+        self.expect("write the developer overview docs/features/add-discount.md")
         env.write_overview("add-discount")
         self.expect("close the change")
-        self.ok("--archive", "--ir-open", "0")
+        self.ok("--archive")
         self.expect("start a change")
         self.assertIsNone(current.noted(env.root, "add-discount:gate4"))
 
@@ -136,12 +142,12 @@ class NextTests(unittest.TestCase):
         env = self.env
         env.write("tests/test_cart.py", "from shop.cart import total\n\n\ndef test_old():\n    assert total([1]) == 1\n")
         self.ok("--new", "small-one", "--tier", "small")
-        self.assertIn("one file: small_proposal.md", self.expect("clarify the request"))
+        self.assertIn("one document", self.expect("clarify the request"))
         proposal = env.root / ".tracespec/changes/small-one/proposal.md"
         proposal.write_text(test_flow.SMALL)
         self.expect("ask the developer for the approval")
         self.assertEqual(env.approve()[0], 0)
-        self.expect("T-1, before any test")
+        self.expect("T-1:")
         self.ok("--task-start", "T-1")
         self.ok("--task-done", "T-1")
         acs = sorted(set(re.findall(r"AC-\d+", test_flow.SMALL)))
@@ -182,11 +188,26 @@ class NextTests(unittest.TestCase):
         self.ok("--task-done", "T-1")
         self.env.write("tests/test_cart.py", TESTS_2.replace("== 100", "== 90"))
         self.ok("--gate", "3")
-        log = "| Task and attempt | Evidence |\n|---|---|\n| T-1, attempt 1 | x |\n| T-2, attempt 1 | x |\n| T-2, attempt 2 | x |\n"
-        (d / "build_loop.md").write_text(log)
-        self.assertIn("coding attempt 3 of 3", self.expect("T-2"))
-        (d / "build_loop.md").write_text(log + "| T-2, attempt 3 | x |\n")
+        self.ok("--task-start", "T-2")
+        for n in (1, 2, 3):
+            self.env.replace("shop/cart.py", "def total(items):", f"# try {n}\ndef total(items):")
+            self.assertIn("--task-done T-2", self.expect("T-2: Discount"))
+            rc, out = self.env.run("--task-done", "T-2")
+            self.assertEqual(rc, 1)
+            self.assertIn("FAIL test_cart::test_AC3_discount", out)
+            if n < 3:
+                self.assertIn('--task-start T-2 --note "', self.expect(f"T-2: attempt {n} of 3 did not finish it: no passing test for AC-1, AC-3"))
+                rc, out = self.env.run("--task-start", "T-2")                       # the same thing again is not an attempt
+                self.assertEqual(rc, 2)
+                self.ok("--task-start", "T-2", "--note", f"idea {n}")
+                self.ok("--task-start", "T-2")                                      # an open attempt is not counted twice
         self.expect("T-2 is not done after 3 coding attempts")
+        rc, out = self.env.run("--task-start", "T-2", "--note", "again")
+        self.assertEqual(rc, 1)
+        self.assertIn("only the developer can allow another one", out)
+        self.ok("--task-start", "T-2", "--note", "round first", "--by", "Kim")
+        self.assertIn("This attempt: round first (allowed by Kim)", self.expect("attempt 4 of 4"))
+        self.assertEqual((d / "build_loop.md").read_text().count("| T-2, attempt"), 4)
 
     def test_tasks_that_wait_for_each_other(self):
         self.start(TASKS + "- [ ] T-3 More (serves AC-1, needs T-9)\n")
@@ -202,7 +223,7 @@ class NextTests(unittest.TestCase):
         self.assertEqual(self.env.approve()[0], 0)
         self.expect("record the tests that exist before the change")
         self.ok("--baseline")
-        self.expect("T-1, before any test")
+        self.expect("T-1: Skeleton")
 
     def test_drift_is_shown_until_the_change_writes_code_itself(self):
         self.env.archived_change()
@@ -243,13 +264,55 @@ class NextTests(unittest.TestCase):
 
 
 class ReviewLogTests(unittest.TestCase):
+    """The logs are tables that people and older versions wrote too."""
+
     def test_open_and_settled_findings(self):
         text = ("# Review log\n## Review notes\n| ID | Note |\n|---|---|\n| IR-9 | not here |\n## Independent review\n"
                 "| ID | Finding | Outcome (fixed / not a problem / spec gap) | Why |\n|---|---|---|---|\n"
                 "| IR-1 | a | **Fixed** | T-4 |\n| IR-2 | b | spec gap | asked |\n| IR-3 | c | | |\n| IR-<<n>> | d | fixed | |\n"
                 "| IR-4 | e |\n| IR-5 | f | follow-up | later |\n## Skipped checks\n| IR-8 | x |\n")
-        self.assertEqual(steps.open_reviews(text), (["IR-2", "IR-3", "IR-4"], 5))
-        self.assertEqual(steps.open_reviews(None), ([], 0))
+        self.assertEqual(records.open_reviews(text), (["IR-2", "IR-3", "IR-4"], 5))
+        self.assertEqual(records.open_reviews(None), ([], 0))
+
+    def test_rows_go_into_the_right_table_of_any_log(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            log = Path(tmp) / "review_log.md"
+            log.write_text("# Review log\n\n## Approvals\n\n| Document | Version |\n|---|---|\n| Proposal | 1 |\n\n## Review notes\n")    # an old one
+            self.assertEqual(records.add_findings(log, "IR", ["a | b", "c"]), ["IR-1", "IR-2"])
+            self.assertEqual(records.add_findings(log, "ST", ["d"]), ["ST-1"])
+            records.add(log, records.APPROVALS, ["Build", "1"])
+            self.assertEqual(records.settle(log, ["IR-1", "IR-9"], "fixed", "T-2"), ["IR-9"])
+            self.assertEqual(records.open_reviews(log.read_text())[0], ["IR-1", "IR-2", "ST-1"])    # nothing was written
+            self.assertEqual(records.settle(log, ["IR-1"], "fixed", "T-2"), [])
+            found = records.findings(log.read_text())
+            self.assertEqual((found[0]["text"], found[0]["outcome"], found[0]["open"]), ("a | b", "fixed", False))
+            text = log.read_text()
+            self.assertLess(text.index("| Build | 1 |"), text.index("## Review notes"))
+
+    def test_breaks_that_were_found_again_noticed_or_not_tried(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            log = Path(tmp) / "review_log.md"
+            say = lambda line, a: f"shop/a.py:{line}: no test of AC-1 notices when `{a}` becomes `2` in `x = {a}`"  # noqa: E731
+            self.assertEqual(records.record_breaks(log, [say(3, "1"), say(9, "1"), say(4, "5"), say(5, "7")], set(), strength.key), ["ST-1", "ST-2", "ST-3", "ST-4"])
+            records.settle(log, ["ST-1"], "not a problem", "nobody sees it")
+            again = records.record_breaks(log, [say(13, "1"), say(19, "1")], {strength.key(say(1, "7"))}, strength.key)     # the lines moved
+            self.assertEqual(again, ["ST-2", "ST-4"])                          # ST-3 is noticed now, ST-4 was not tried
+            self.assertEqual([f["outcome"] for f in records.findings(log.read_text())], ["not a problem", "", "fixed", ""])
+            b = {"path": "shop/a.py", "line": 3, "before": "a > 1", "after": "a >= 1", "source": "if a > 1:"}
+            self.assertEqual(strength.key(strength.describe(b, [])), strength.key(strength.describe(dict(b, line=9), ["AC-1", "AC-2"])))
+
+    def test_attempts_in_a_log_kept_by_hand(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            log = Path(tmp) / "build_loop.md"
+            log.write_text("# Log\n\n| Task and attempt | Starting evidence | Hypothesis and criteria | Result and remaining failures | Next action |\n"
+                           "|---|---|---|---|---|\n| T-1 / 1 | 3 fail | x | all pass | done |\n| T-2 / 1 | 2 fail | y | AC-3 | again |\n")
+            self.assertEqual(len(records.attempts(log, "T-2")), 1)
+            self.assertFalse(records.is_open(records.attempts(log, "T-2")[0]))
+            self.assertEqual(records.start_attempt(log, "T-2", "AC-3 fail", "z", "2026-12-23"), 2)
+            records.end_attempt(log, "T-1", "nothing is open for T-1")
+            self.assertNotIn("nothing is open", log.read_text())
+            records.end_attempt(log, "T-2", "done")
+            self.assertEqual([a[3] for a in records.attempts(log, "T-2")], ["AC-3", "done"])
 
 
 if __name__ == "__main__":

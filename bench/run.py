@@ -133,12 +133,28 @@ def skill_folder() -> Path:
     return Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude") / "skills" / "tracespec"
 
 
+def agent_python() -> str:
+    """The Python that the installed agents call by its full path (install.py wrote it into them)."""
+    try:
+        agent = (skill_folder().parent.parent / "agents/tracespec-coder.md").read_text(encoding="utf-8")
+        return re.search(r'command: "([^"]+)"', agent).group(1)
+    except (OSError, AttributeError):
+        return Path(sys.executable).as_posix()
+
+
+def allowed(arm: str) -> list[str]:
+    """The tools a session may use without asking. TraceSpec's agents call their Python by its full path, PowerShell with & in front."""
+    if arm != "tracespec":
+        return [t for t in ALLOWED if t != "Skill"]
+    return [*ALLOWED, f'Bash("{agent_python()}" *)', f'PowerShell(& "{agent_python()}" *)']
+
+
 def command(claude: list[str], text: str, arm: str, args) -> list[str]:
     cmd = [*claude, "-p", text, "--output-format", "json", "--no-session-persistence", "--permission-mode", "acceptEdits", "--max-budget-usd", str(args.max_usd)]
     cmd += ["--model", args.model] if args.model else []
     # without skills, plain Claude cannot reach for TraceSpec (or for anything else that is installed here)
     cmd += ["--add-dir", str(skill_folder())] if arm == "tracespec" else ["--disable-slash-commands"]
-    return cmd + ["--allowedTools", *[t for t in ALLOWED if arm == "tracespec" or t != "Skill"]]
+    return cmd + ["--allowedTools", *allowed(arm)]
 
 
 USED = {"inputtokens": "input", "outputtokens": "output", "cachereadinputtokens": "cacheRead", "cachecreationinputtokens": "cacheWrite"}

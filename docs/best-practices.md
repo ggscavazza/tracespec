@@ -36,7 +36,7 @@ the right behaviour is not written down anywhere, that is a decision for you, an
 python ~/.claude/skills/tracespec/tools/check.py . --doctor
 ```
 
-It checks Python, git, both agents, and the test command, and it asks the real guard hook to refuse a read of a hidden file. That
+It checks Python, git, the agents, and the test command, and it asks the real guard hook to refuse a read of a hidden file. That
 last check catches the failure that is easiest to miss: a hook that never starts, which silently turns the isolation off. For a new
 project, `--init` writes `.tracespec.json` from what it finds.
 
@@ -57,11 +57,11 @@ not hand-edit anything under `.tracespec/`; the tools write it, and an edit is r
 task, and a clean context suits the build agents.
 
 **Never relax a test to get a pass.** A test that looks wrong is a dispute: stop, and go back to the criterion with `update`. The
-build loop allows three coding attempts per task for a reason; a fourth attempt without new evidence is a signal that the spec has
+tool allows three coding attempts per task for a reason; a fourth attempt without new evidence is a signal that the spec has
 a gap.
 
-**Do not edit tests and code in the same sitting as an agent task.** The two agents are kept apart so that they can only agree
-through the written criteria. If you write both sides yourself, you lose that check for that change; say so in the review log.
+**Do not edit tests and code in the same sitting as an agent task.** The two build agents are kept apart so that they can only agree
+through the written criteria. If you write both sides yourself, you lose that check for that change; say so to the reviewer.
 
 **Add a ticket reference if you use a tracker.** Put `Ref: JIRA-482` in the proposal header. Then
 `/tracespec trace JIRA-482` lists everything built for the ticket, down to tests and code.

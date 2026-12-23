@@ -93,12 +93,15 @@ class StrengthTests(unittest.TestCase):
     def test_strong_tests_notice_every_break(self):
         env = self.env()
         env.built_change()
-        before = env.files()
+        sources = lambda: {n: b for n, b in env.files().items() if not n.startswith(".tracespec")}  # noqa: E731
+        before = sources()
         rc, out = env.run("--strength")
         self.assertEqual(rc, 0, out)
         self.assertNotIn("STRENGTH001", out)
         self.assertRegex(out, r"noticed (\d+) of \1 deliberate breaks")
-        self.assertEqual(env.files(), before)            # it worked in a copy
+        self.assertEqual(sources(), before)              # it worked in a copy
+        env.reload()
+        self.assertGreater(env.feat("add-cart")["strength"]["tried"], 0)
 
     def test_weak_tests_are_found(self):
         env = self.env(tests=test_kit.WEAK)
